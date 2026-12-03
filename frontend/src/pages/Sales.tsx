@@ -230,8 +230,8 @@ const Sales = () => {
       }
 
       setIsModalOpen(false);
-    } catch (error) {
-      toast.error("Operation failed");
+    } catch (error: any) {
+      toast.error(error?.data?.message || "Operation failed");
     }
   };
   const handleReturnSubmit = async (returnData: any) => {

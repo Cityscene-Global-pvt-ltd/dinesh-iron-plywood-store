@@ -9,7 +9,7 @@ import { emitGlobalUpdate } from "../socket.js";
 
 export const fetchAllSuppliersFormatted = async (user) => {
   const canShowAll = user?.role === "SUPER_ADMIN";
-  const { suppliers, orders, orderItems, bills, billItems, payments } =
+  const { suppliers, orders, orderItems, bills, billItems, payments, directSales } =
     await repo.getSuppliersData(canShowAll);
 
   const suppliersWithOrders = suppliers.map((supplier) => {
@@ -28,10 +28,15 @@ export const fetchAllSuppliersFormatted = async (user) => {
         payments: payments.filter((p) => p.bill_id === bill.id),
       }));
 
+    const supplierDirectSales = (directSales || []).filter(
+      (sale) => sale.supplier_id === supplier.id,
+    );
+
     return {
       ...supplier,
       orders: supplierOrders,
       bills: supplierBills,
+      directSales: supplierDirectSales,
     };
   });
 
@@ -192,9 +197,9 @@ export const processSupplierOrder = async (data, creator, user) => {
     {
       type: "NEW_SUPPLIER_ORDER",
       title: "New Purchase Order",
-      message: `Purchase Order ${orderData.order_number} created by ${user.name} (${user.role}). Total: ₹${orderData.total_amount}.`,
+      message: `Purchase Order ${orderData.orderNumber || orderData.order_number} created by ${user.name} (${user.role}). Total: ₹${orderData.totalAmount ?? orderData.total_amount ?? 0}.`,
       reference_module: "orders",
-      reference_id: orderData.supplier_id,
+      reference_id: orderData.supplierId || orderData.supplier_id || null,
     },
     targets,
   );
@@ -297,6 +302,7 @@ export const processSupplierBill = async (data, user) => {
     billNumber: data.billNumber,
     billDate: data.billDate,
     vehicleNumber: data.vehicleNumber,
+    gstType: data.gstType || supplierOrder.gst_type || "LOCAL",
     subtotal: Number(data.subtotal) || 0,
     totalGst: Number(data.totalGstAmount) || 0,
     freight: Number(data.freight) || 0,

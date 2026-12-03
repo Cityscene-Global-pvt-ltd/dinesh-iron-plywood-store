@@ -142,7 +142,9 @@ export const SupplierPDFDocument = ({
 }: SupplierPDFProps) => {
   const isBill = type === "BILL";
   const source = isBill ? orderData : data;
-  const isLocal = source?.gstType === "LOCAL";
+  const effectiveGstType = (isBill && data?.gstType) ? data.gstType : source?.gstType;
+  const isLocal = effectiveGstType === "LOCAL";
+  const isNoGst = effectiveGstType === "NONE";
 
   const safeNum = (val: any) => {
     const n = parseFloat(val);
@@ -289,8 +291,10 @@ export const SupplierPDFDocument = ({
                 <Text style={styles.colGst}>CGST</Text>
                 <Text style={styles.colGst}>SGST</Text>
               </>
-            ) : (
+            ) : !isNoGst ? (
               <Text style={[styles.colGst, { width: "20%" }]}>IGST</Text>
+            ) : (
+              <Text style={[styles.colGst, { width: "20%" }]}>Tax</Text>
             )}
             <Text style={styles.colTotal}>Total</Text>
           </View>
@@ -320,10 +324,12 @@ export const SupplierPDFDocument = ({
                   <Text style={styles.colGst}>{safeNum(item.cgst)}%</Text>
                   <Text style={styles.colGst}>{safeNum(item.sgst)}%</Text>
                 </>
-              ) : (
+              ) : !isNoGst ? (
                 <Text style={[styles.colGst, { width: "20%" }]}>
                   {safeNum(item.igst)}%
                 </Text>
+              ) : (
+                <Text style={[styles.colGst, { width: "20%" }]}>No GST</Text>
               )}
               <Text style={styles.colTotal}>
                 {safeNum(item.priceAfterGst).toFixed(2)}

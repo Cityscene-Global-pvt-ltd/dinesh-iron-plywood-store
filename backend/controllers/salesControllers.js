@@ -17,6 +17,7 @@ export const createSale = async (req, res) => {
     const saleId = await salesService.processNewSale(req.body, creator, user);
     res.status(201).json({ message: "Sale recorded successfully", saleId });
   } catch (error) {
+    console.error("Create sale error:", error);
     res.status(400).json({ message: error.message || "Failed to record sale" });
   }
 };

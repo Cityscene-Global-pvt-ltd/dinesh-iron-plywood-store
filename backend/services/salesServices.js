@@ -62,51 +62,53 @@ export const processNewSale = async (data, creator, user) => {
     customerName: data.customerName,
     customerEmail: data.customerEmail || null,
     customerMobile: data.customerMobile,
-    customerAddress: data.customerAddress,
-    gstNumber: data.gstNumber,
+    customerAddress: data.customerAddress || null,
+    gstNumber: data.gstNumber || null,
     saleDate: data.saleDate,
-    shippingName: data.shippingName,
-    shippingMobile: data.shippingMobile,
-    shippingEmail: data.shippingEmail,
-    shippingAddress: data.shippingAddress,
-    shippingGst: data.shippingGst,
-    poNumber: data.poNumber,
-    poDate: data.poDate,
-    vehicleNo: data.vehicleNo,
-    saleType: data.saleType,
-    gstType: data.gstType,
-    subtotal: data.subtotal,
-    totalGstAmount: data.totalGstAmount,
-    discount: data.discount || 0,
-    totalAmount: data.totalAmount,
-    amountPaid: data.amountPaid || 0,
-    balance: data.balance || 0,
-    paymentMode: data.paymentMode,
-    referenceNumber: data.referenceNumber,
-    paymentStatus: data.paymentStatus,
+    shippingName: data.shippingName || null,
+    shippingMobile: data.shippingMobile || null,
+    shippingEmail: data.shippingEmail || null,
+    shippingAddress: data.shippingAddress || null,
+    shippingGst: data.shippingGst || null,
+    poNumber: data.poNumber || null,
+    poDate: data.poDate || null,
+    vehicleNo: data.vehicleNo || null,
+    saleType: data.saleType || "PAKKA",
+    gstType: data.gstType || "LOCAL",
+    subtotal: Number(data.subtotal) || 0,
+    totalGstAmount: Number(data.totalGstAmount) || 0,
+    discount: Number(data.discount) || 0,
+    totalAmount: Number(data.totalAmount) || 0,
+    amountPaid: Number(data.amountPaid) || 0,
+    balance: Number(data.balance) || 0,
+    paymentMode: data.paymentMode || "CASH",
+    referenceNumber: data.referenceNumber || null,
+    paymentStatus: data.paymentStatus || "PENDING",
     creator,
     referenceId: data.referenceId || null,
-    earnedPoints: data.earnedPoints,
-    freightCharges: data.freightCharges,
+    earnedPoints: Number(data.earnedPoints) || 0,
+    freightCharges: Number(data.freightCharges) || 0,
     customerId: finalCustomerId,
+    supplierId: data.supplierId || null,
   };
 
   const itemsData = data.items.map((item) => ({
     ...item,
     itemId: uuidv4(),
-    basePrice: Number(item.basePrice),
-    price: Number(item.price),
-    conversionRate: Number(item.conversionRate),
-    itemDiscPercent: Number(item.itemDiscPercent),
-    unit: item.unit,
-    selectedUnit: item.selectedUnit || item.unit,
+    qty: Number(item.qty) || 0,
+    basePrice: Number(item.basePrice) || 0,
+    price: Number(item.price) || 0,
+    conversionRate: Number(item.conversionRate) || 1,
+    itemDiscPercent: Number(item.itemDiscPercent) || 0,
+    unit: item.unit || "unit",
+    selectedUnit: item.selectedUnit || item.unit || "unit",
     altUnitConversion: Number(item.altUnitConversion) || null,
     hsn: item.hsn || null,
-    cgst: item.cgst || 0,
-    sgst: item.sgst || 0,
-    igst: item.igst || 0,
-    gstAmount: item.gstAmount || 0,
-    priceAfterGst: item.priceAfterGst || 0,
+    cgst: Number(item.cgst) || 0,
+    sgst: Number(item.sgst) || 0,
+    igst: Number(item.igst) || 0,
+    gstAmount: Number(item.gstAmount) || 0,
+    priceAfterGst: Number(item.priceAfterGst) || 0,
   }));
 
   await repo.createSaleTx(saleData, itemsData);
@@ -116,6 +118,7 @@ export const processNewSale = async (data, creator, user) => {
     "Inventory",
     "References",
     "InternalLedger",
+    "Supplier",
     "Notifications",
   ]);
 
@@ -207,6 +210,7 @@ export const modifySale = async (id, data, user) => {
 
   const updateData = {
     customerId: data.customerId,
+    supplierId: data.supplierId !== undefined ? data.supplierId : undefined,
     customerName: data.customerName,
     customerEmail: data.customerEmail,
     customerMobile: data.customerMobile,
@@ -237,6 +241,7 @@ export const modifySale = async (id, data, user) => {
     "Inventory",
     "References",
     "InternalLedger",
+    "Supplier",
     "Notifications",
   ]);
 
@@ -295,7 +300,7 @@ export const addSalePayment = async (id, data, user) => {
     paymentDate: finalPaymentDate,
   });
 
-  emitGlobalUpdate(["Sales", "Notifications"]);
+  emitGlobalUpdate(["Sales", "InternalLedger", "Supplier", "Notifications"]);
 
   const targets = [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }];
   if (!canShowAll && oldSale.sale_type === "PAKKA") {
@@ -331,7 +336,7 @@ export const removePayment = async (paymentId, user) => {
 
   const result = await repo.deletePaymentTx(paymentId);
 
-  emitGlobalUpdate(["Sales", "Notifications"]);
+  emitGlobalUpdate(["Sales", "InternalLedger", "Supplier", "Notifications"]);
 
   const targets = [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }];
   if (!isSuperAdminAction && saleDetails.saleType === "PAKKA") {
@@ -371,6 +376,7 @@ export const removeSale = async (id, user) => {
     "Inventory",
     "References",
     "InternalLedger",
+    "Supplier",
   ]);
 
   const targets = [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }];
@@ -528,6 +534,7 @@ export const removeReturn = async (returnId, user) => {
     "Inventory",
     "References",
     "InternalLedger",
+    "Supplier",
   ]);
 
   const targets = [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }];

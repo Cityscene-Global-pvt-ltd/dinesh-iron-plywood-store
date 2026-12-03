@@ -103,7 +103,14 @@ export const SupplierLedgerModal = ({
     setFormData({ ...formData, amount: val });
   };
 
+  const isLinkedSale = !!record?.linkedInvoiceNumber;
+
   const handleNavigateToBill = () => {
+    if (isLinkedSale) {
+      navigate(`/billings?viewSale=${record.billId}`);
+      onClose();
+      return;
+    }
     const params = new URLSearchParams();
     params.set("openHistory", record.entityId);
     params.set("billId", record.billId);
@@ -348,7 +355,9 @@ export const SupplierLedgerModal = ({
             <HStack color="gray.600">
               <Icon as={MdReceipt} />
               <Text fontWeight="bold" fontSize="sm">
-                Bill Ref: {specificBill?.billNumber || "N/A"}
+                {isLinkedSale
+                  ? `Direct Sales Bill: ${record.linkedInvoiceNumber}${record.linkedCustomerName ? ` (${record.linkedCustomerName})` : ""}`
+                  : `Bill Ref: ${specificBill?.billNumber || "N/A"}`}
               </Text>
             </HStack>
             <IconButton
@@ -365,9 +374,13 @@ export const SupplierLedgerModal = ({
                 DATE
               </Text>
               <Text fontSize="sm" fontWeight="bold">
-                {specificBill?.billDate
-                  ? formatDate(specificBill?.billDate)
-                  : "N/A"}
+                {isLinkedSale
+                  ? record.linkedSaleDate
+                    ? formatDate(record.linkedSaleDate)
+                    : formatDate(record.date)
+                  : specificBill?.billDate
+                    ? formatDate(specificBill?.billDate)
+                    : "N/A"}
               </Text>
             </VStack>
             <VStack align="start" gap={0}>
@@ -376,14 +389,16 @@ export const SupplierLedgerModal = ({
               </Text>
               <Text fontSize="sm" fontWeight="bold">
                 ₹
-                {Number(specificBill?.totalAmount || 0).toLocaleString("en-IN")}
+                {Number(
+                  isLinkedSale ? record.linkedSaleTotal || record.amount : specificBill?.totalAmount || 0,
+                ).toLocaleString("en-IN")}
               </Text>
             </VStack>
             <VStack align="start" gap={0}>
               <Text fontSize="xs" color="gray.500">
-                ADJUSTMENT (ADDITIONAL DISCOUNT)
+                {isLinkedSale ? "DIRECT PAYMENT TO SUPPLIER" : "ADJUSTMENT (ADDITIONAL DISCOUNT)"}
               </Text>
-              <Text fontSize="sm" fontWeight="bold" color="red.600">
+              <Text fontSize="sm" fontWeight="bold" color={isLinkedSale ? "purple.600" : "red.600"}>
                 ₹{Number(record.amount).toLocaleString("en-IN")}
               </Text>
             </VStack>

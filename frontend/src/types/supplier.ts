@@ -53,5 +53,6 @@ export interface Supplier {
   orders?: any[];
   bills?: any[];
   payments?: any[];
+  directSales?: any[];
   type?: string;
 }

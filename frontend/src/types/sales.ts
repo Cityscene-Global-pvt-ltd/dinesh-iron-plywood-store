@@ -55,6 +55,7 @@ export interface Sale {
   saleType?: string;
   invoiceNumber?: string;
   referenceId?: string;
+  supplierId?: string;
   earnedPoints?: number;
   gstNumber?: string;
   shippingName?: string;

@@ -175,10 +175,16 @@ export const bulkInsertInventoryDB = async (dataArray) => {
   `;
 
   try {
-    const [result] = await db.query(query, [dataArray]);
-    return result.affectedRows;
+    let totalAffected = 0;
+    const chunkSize = 500;
+    for (let i = 0; i < dataArray.length; i += chunkSize) {
+      const chunk = dataArray.slice(i, i + chunkSize);
+      const [result] = await db.query(query, [chunk]);
+      totalAffected += result.affectedRows;
+    }
+    return totalAffected;
   } catch (error) {
     console.error("Database Bulk Insert Error:", error);
-    throw new Error("DB_INSERT_FAILED");
+    throw new Error(error.message || "DB_INSERT_FAILED");
   }
 };

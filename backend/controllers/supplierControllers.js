@@ -74,8 +74,8 @@ export const createSupplierOrder = async (req, res) => {
     await supplierService.processSupplierOrder(req.body, creator, user);
     res.status(201).json({ message: "Order created successfully" });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: "Failed to create order" });
+    console.error("Create supplier order error:", error);
+    res.status(500).json({ message: error.message || "Failed to create order" });
   }
 };
 

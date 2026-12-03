@@ -56,7 +56,8 @@ const getCalculatedItem = (item: any, gstType: string) => {
   const sgst = Math.max(0, Number(item.sgst) || 0);
   const igst = Math.max(0, Number(item.igst) || 0);
 
-  const totalRate = gstType === "LOCAL" ? cgst + sgst : igst;
+  const totalRate =
+    gstType === "NONE" ? 0 : gstType === "LOCAL" ? cgst + sgst : igst;
   const gstAmount = (taxableValue * totalRate) / 100;
   const priceAfterGst = taxableValue + gstAmount;
 
@@ -258,9 +259,12 @@ export const AddNewOrder = ({
     () =>
       createListCollection({
         items: [
+          { label: "0% (No GST)", value: "0" },
           { label: "5%", value: "5" },
           { label: "9%", value: "9" },
+          { label: "12%", value: "12" },
           { label: "18%", value: "18" },
+          { label: "28%", value: "28" },
         ],
       }),
     [],
@@ -531,9 +535,13 @@ export const AddNewOrder = ({
             <SelectRoot
               collection={gstTypeCollection}
               value={[formData.gstType]}
-              onValueChange={(e) =>
-                setFormData({ ...formData, gstType: e.value[0] as any })
-              }
+              onValueChange={(e) => {
+                const nextGst = (e.value[0] as any) || "LOCAL";
+                setFormData({ ...formData, gstType: nextGst });
+                setSelectedItems((prev) =>
+                  prev.map((item) => getCalculatedItem(item, nextGst)),
+                );
+              }}
               disabled={isReadOnly}
             >
               <SelectTrigger bg="white">

@@ -6,10 +6,15 @@ export const getLedgersWithPayments = async (type) => {
     SELECT 
       il.id, il.entity_type, il.entity_id, il.bill_id, 
       il.amount, il.amount_paid, il.created_at as date,
-      COALESCE(s.name, c.customer_name) as name
+      COALESCE(s.name, c.customer_name) as name,
+      linked_sale.invoice_number as linked_invoice_number,
+      linked_sale.customer_name as linked_customer_name,
+      linked_sale.sale_date as linked_sale_date,
+      linked_sale.total_amount as linked_sale_total
     FROM internal_ledgers il
     LEFT JOIN suppliers s ON il.entity_type = 'SUPPLIER' AND il.entity_id = s.id
     LEFT JOIN sales c ON il.entity_type = 'CUSTOMER' AND il.bill_id = c.id
+    LEFT JOIN sales linked_sale ON il.entity_type = 'SUPPLIER' AND il.bill_id = linked_sale.id
   `;
 
   const params = [];

@@ -189,7 +189,21 @@ export const removeProduct = async (id, user) => {
   return affectedRows;
 };
 
-export const bulkImportInventory = async (file, user) => {
+const normalizeHeaderKey = (k) =>
+  String(k || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+
+const parseNum = (val, fallback = 0) => {
+  if (val === null || val === undefined || val === "") return fallback;
+  if (typeof val === "number") return Number.isFinite(val) ? val : fallback;
+  const cleaned = String(val).replace(/[₹$,\s]|rs\.?/gi, "");
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? num : fallback;
+};
+
+export const bulkImportInventory = async (file, user, defaultInventoryType = "PAKKA") => {
   if (!file || !file.buffer) {
     throw new Error("FILE_NOT_FOUND");
   }
@@ -199,10 +213,29 @@ export const bulkImportInventory = async (file, user) => {
 
   if (ext === ".json") {
     rawData = JSON.parse(file.buffer.toString("utf8"));
-  } else if (ext === ".xlsx" || ext === ".xls") {
+  } else if ([".xlsx", ".xls", ".csv"].includes(ext)) {
     const workbook = xlsx.read(file.buffer, { type: "buffer" });
     const sheetName = workbook.SheetNames[0];
-    rawData = xlsx.utils.sheet_to_json(workbook.Sheets[sheetName]);
+    const sheet = workbook.Sheets[sheetName];
+    const rows2D = xlsx.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+    const headerAliases = new Set([
+      "name",
+      "productname",
+      "itemname",
+      "particulars",
+      "description",
+      "item",
+      "product",
+    ]);
+    let headerRowIdx = 0;
+    for (let i = 0; i < Math.min(rows2D.length, 15); i++) {
+      const cells = (rows2D[i] || []).map(normalizeHeaderKey);
+      if (cells.some((c) => headerAliases.has(c))) {
+        headerRowIdx = i;
+        break;
+      }
+    }
+    rawData = xlsx.utils.sheet_to_json(sheet, { range: headerRowIdx, defval: "" });
   } else {
     throw new Error("UNSUPPORTED_FILE_FORMAT");
   }
@@ -211,33 +244,66 @@ export const bulkImportInventory = async (file, user) => {
     throw new Error("EMPTY_FILE");
   }
 
-  const formattedRows = rawData.map((row) => {
-    const getCellValue = (target) => {
-      const actualKey = Object.keys(row).find(
-        (k) => k.trim().toLowerCase() === target.toLowerCase(),
-      );
-      return actualKey ? row[actualKey] : "";
+  const fallbackPortal = ["PAKKA", "KACCHA"].includes(String(defaultInventoryType).toUpperCase())
+    ? String(defaultInventoryType).toUpperCase()
+    : "PAKKA";
+
+  const formattedRows = [];
+  for (const row of rawData) {
+    const normalizedRow = {};
+    for (const k of Object.keys(row)) {
+      normalizedRow[normalizeHeaderKey(k)] = row[k];
+    }
+
+    const getAny = (...aliases) => {
+      for (const alias of aliases) {
+        const key = normalizeHeaderKey(alias);
+        if (normalizedRow[key] !== undefined && normalizedRow[key] !== "") {
+          return normalizedRow[key];
+        }
+      }
+      return "";
     };
-    const hsn = getCellValue("hsn").toString().trim().toUpperCase();
-    const name = getCellValue("Name").toString().trim();
-    const stock = Number(getCellValue("Stock") || 0);
-    const minThresholdRaw = getCellValue("min_stock_threshold") || getCellValue("low_stock_threshold");
-    const minThreshold = minThresholdRaw ? Number(minThresholdRaw) : null;
-    const buyPrice = Number(getCellValue("buying_price") || 0);
-    const sellPrice = Number(getCellValue("selling_price") || 0);
-    const conversionRate = Number(getCellValue("conversion_rate") || 1);
-    const altUnit = getCellValue("alt_unit") || null;
-    const altUnitConversion = getCellValue("alt_unit_conversion") ? Number(getCellValue("alt_unit_conversion")) : null;
-    return [
+
+    const name = String(
+      getAny("Name", "Product Name", "Item Name", "Particulars", "Description", "Product", "Item", "Item Description"),
+    ).trim();
+    if (!name) continue;
+
+    const hsn = String(getAny("HSN", "HSN Code", "HSN/SAC", "Code")).trim().toUpperCase();
+    const stock = parseNum(
+      getAny("Stock", "Available Stock", "Qty", "Quantity", "Opening Stock", "Closing Stock", "Current Stock", "Bal Qty"),
+      0,
+    );
+    const minThresholdRaw = getAny("min_stock_threshold", "low_stock_threshold", "Min Stock Threshold", "Low Stock Alert", "Low Stock Threshold", "Min Stock");
+    const minThreshold = minThresholdRaw !== "" ? Math.max(0, Math.round(parseNum(minThresholdRaw, 0))) : null;
+    const buyPrice = Math.max(
+      0,
+      parseNum(getAny("buying_price", "Buying Price", "Purchase Price", "Cost Price", "Cost", "Purchase Rate"), 0),
+    );
+    const sellPrice = Math.max(
+      0,
+      parseNum(getAny("selling_price", "Selling Price", "Sale Price", "Rate", "Price", "MRP", "Sales Price"), 0),
+    );
+    const conversionRateRaw = parseNum(getAny("conversion_rate", "Conversion Rate", "Conv Rate", "Conv"), 1);
+    const conversionRate = conversionRateRaw > 0 ? conversionRateRaw : 1;
+    const altUnit = String(getAny("alt_unit", "Alt Unit", "Alternate Unit", "Secondary Unit")).trim() || null;
+    const altUnitConvRaw = getAny("alt_unit_conversion", "Alt Unit Conversion", "Alt Conversion");
+    const altUnitConversion = altUnitConvRaw !== "" ? parseNum(altUnitConvRaw, null) : null;
+
+    const invTypeRaw = String(getAny("inventory_type", "Inventory Type", "Portal")).trim().toUpperCase();
+    const inventoryType = ["PAKKA", "KACCHA"].includes(invTypeRaw) ? invTypeRaw : fallbackPortal;
+
+    formattedRows.push([
       uuidv4(),
       hsn,
       name.toLowerCase(),
-      getCellValue("Category") || null,
-      getCellValue("Type") || null,
-      (getCellValue("inventory_type") || "PAKKA").toUpperCase(),
-      getCellValue("Unit") || "PCS",
-      getCellValue("Size") || null,
-      getCellValue("Color") || null,
+      String(getAny("Category", "Cat", "Group")).trim() || null,
+      String(getAny("Type", "Product Type", "Sub Category")).trim() || null,
+      inventoryType,
+      String(getAny("Unit", "UOM", "Base Unit", "Primary Unit")).trim() || "PCS",
+      String(getAny("Size", "Dimension")).trim() || null,
+      String(getAny("Color", "Colour", "Shade")).trim() || null,
       stock,
       minThreshold,
       buyPrice,
@@ -246,8 +312,12 @@ export const bulkImportInventory = async (file, user) => {
       user.id,
       altUnit,
       altUnitConversion,
-    ];
-  });
+    ]);
+  }
+
+  if (formattedRows.length === 0) {
+    throw new Error("NO_VALID_ROWS");
+  }
 
   const affectedRows = await repo.bulkInsertInventoryDB(formattedRows);
 

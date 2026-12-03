@@ -41,7 +41,7 @@ const generateUUID = (): string => {
   });
 };
 import { toast } from "@/utils/toast";
-import { useGetReferencesQuery, useGetCustomersQuery, useLazyGetCustomerItemPricesQuery } from "@/store/apiSlice";
+import { useGetReferencesQuery, useGetCustomersQuery, useLazyGetCustomerItemPricesQuery, useGetSuppliersQuery } from "@/store/apiSlice";
 import { Button } from "../ui/button";
 import { getISTDateString, formatDate } from "@/utils/dateUtils";
 import { useSystemSettings } from "@/hooks/useSystemSettings";
@@ -62,6 +62,7 @@ export const SalesModal = ({
   const { referralPercent, priceInflationPercent } = useSystemSettings();
   const { data: references = [] } = useGetReferencesQuery();
   const { data: allCustomers = [] } = useGetCustomersQuery();
+  const { data: allSuppliers = [] } = useGetSuppliersQuery();
   const [fetchCustomerPrices] = useLazyGetCustomerItemPricesQuery();
   // { [productId]: lastPrice } – loaded when a customer is selected
   const [customerItemPrices, setCustomerItemPrices] = useState<Record<string, number>>({});
@@ -107,6 +108,8 @@ export const SalesModal = ({
   const [selectedItems, setSelectedItems] = useState<SelectedProduct[]>([]);
   const [selectedReferenceId, setSelectedReferenceId] = useState("");
   const [refSearch, setRefSearch] = useState("");
+  const [selectedSupplierId, setSelectedSupplierId] = useState("");
+  const [supplierSearch, setSupplierSearch] = useState("");
   const [isShippingSame, setIsShippingSame] = useState(false);
   const [billMode, setBillMode] = useState<"AUTO" | "MANUAL">("AUTO");
   const [freightCharges, setFreightCharges] = useState<number>(0);
@@ -176,6 +179,7 @@ export const SalesModal = ({
       );
       setGstType((sale.gstType as any) || "LOCAL");
       setSelectedReferenceId(sale?.referenceId ? sale?.referenceId : "");
+      setSelectedSupplierId(sale?.supplierId ? sale?.supplierId : "");
       setPaymentData({
         discount: sale.discount || 0,
         amountPaid: sale.amountPaid || 0,
@@ -201,6 +205,7 @@ export const SalesModal = ({
           setGstType(draft.gstType || "LOCAL");
           setPaymentData(draft.paymentData || { discount: 0, amountPaid: 0, balance: 0, paymentMode: "CASH", referenceNumber: "" });
           setSelectedReferenceId(draft.selectedReferenceId || "");
+          setSelectedSupplierId(draft.selectedSupplierId || "");
           setFreightCharges(draft.freightCharges || 0);
           setBillMode(draft.billMode || "AUTO");
           setIsShippingSame(draft.isShippingSame || false);
@@ -230,6 +235,7 @@ export const SalesModal = ({
         });
         setIsShippingSame(false);
         setSelectedItems([]);
+        setSelectedSupplierId("");
         setGstType("LOCAL");
         setPaymentData({
           discount: 0,
@@ -255,6 +261,7 @@ export const SalesModal = ({
         gstType,
         paymentData,
         selectedReferenceId,
+        selectedSupplierId,
         freightCharges,
         billMode,
         isShippingSame,
@@ -265,7 +272,7 @@ export const SalesModal = ({
     return () => {
       if (draftSaveTimer.current) clearTimeout(draftSaveTimer.current);
     };
-  }, [isOpen, sale, isView, isEdit, customerData, selectedItems, gstType, paymentData, selectedReferenceId, freightCharges, billMode, isShippingSame]);
+  }, [isOpen, sale, isView, isEdit, customerData, selectedItems, gstType, paymentData, selectedReferenceId, selectedSupplierId, freightCharges, billMode, isShippingSame]);
 
   // Clear draft on successful submit
   const clearDraft = useCallback(() => {
@@ -458,9 +465,11 @@ export const SalesModal = ({
     const taxable = finalPrice * qty;
 
     const totalGstRate =
-      gstType === "LOCAL"
-        ? Number(item.cgst || 0) + Number(item.sgst || 0)
-        : Number(item.igst || 0);
+      gstType === "NONE"
+        ? 0
+        : gstType === "LOCAL"
+          ? Number(item.cgst || 0) + Number(item.sgst || 0)
+          : Number(item.igst || 0);
 
     const gstAmount = (taxable * totalGstRate) / 100;
 
@@ -574,6 +583,22 @@ export const SalesModal = ({
     ...(!isView ? [{ label: "Action", align: "center" as const }] : []),
   ];
 
+  const supplierCollection = useMemo(() => {
+    const filtered = (allSuppliers || []).filter(
+      (s: any) =>
+        s.name?.toLowerCase().includes(supplierSearch.toLowerCase()) ||
+        s.mobile?.includes(supplierSearch),
+    );
+
+    return createListCollection<{ label: string; value: string; mobile: string }>({
+      items: filtered.map((s: any) => ({
+        label: String(s.name || ""),
+        value: String(s.id || ""),
+        mobile: String(s.mobile || ""),
+      })),
+    });
+  }, [allSuppliers, supplierSearch]);
+
   const referenceCollection = useMemo(() => {
     const filtered = references.filter(
       (ref: any) =>
@@ -592,15 +617,20 @@ export const SalesModal = ({
     });
   }, [references, refSearch]);
 
+  const eligibleReferralAmount =
+    Math.floor(Math.max(0, Number(totalAmount)) / 1000) * 1000;
   const earnedPoints = selectedReferenceId
-    ? Math.round((Number(totalAmount) * Number(referralPercent)) / 100)
+    ? Math.round((eligibleReferralAmount * Number(referralPercent)) / 100)
     : 0;
 
   const gstRateCollection = createListCollection({
     items: [
+      { label: "0% (No GST)", value: "0" },
       { label: "5%", value: "5" },
       { label: "9%", value: "9" },
+      { label: "12%", value: "12" },
       { label: "18%", value: "18" },
+      { label: "28%", value: "28" },
     ],
   });
 
@@ -834,6 +864,7 @@ export const SalesModal = ({
           balance: currentBalance,
           paymentStatus: paymentStatus,
           referenceId: selectedReferenceId,
+          supplierId: selectedSupplierId || undefined,
           earnedPoints: earnedPoints,
         });
       }}
@@ -1343,9 +1374,91 @@ export const SalesModal = ({
                   </SelectContent>
                 </SelectRoot>
               </Field.Root>
+              <Field.Root>
+                <Field.Label>Attach Supplier (Direct Payment)</Field.Label>
+                <SelectRoot
+                  collection={supplierCollection}
+                  value={selectedSupplierId ? [selectedSupplierId] : []}
+                  onValueChange={(e) =>
+                    e.value[0] && setSelectedSupplierId(e.value[0])
+                  }
+                  disabled={isView}
+                >
+                  <SelectTrigger>
+                    <SelectValueText placeholder="Optional: route payment to supplier..." />
+                  </SelectTrigger>
+                  <SelectContent portalled={false}>
+                    <Box p={2}>
+                      <Input
+                        placeholder="Search supplier name or mobile..."
+                        size="sm"
+                        value={supplierSearch}
+                        onChange={(e) => setSupplierSearch(e.target.value)}
+                        onKeyDown={(e) => e.stopPropagation()}
+                      />
+                    </Box>
+                    {supplierCollection.items.map((sup) => (
+                      <SelectItem key={sup.value} item={sup}>
+                        <Stack gap={0}>
+                          <Text fontSize="sm" fontWeight="medium" textTransform="capitalize">
+                            {sup.label}
+                          </Text>
+                          <Text fontSize="xs" color="gray.500">
+                            {sup.mobile}
+                          </Text>
+                        </Stack>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </SelectRoot>
+              </Field.Root>
             </Grid>
           </Box>
         </Stack>
+
+        {selectedSupplierId && (() => {
+          const attachedSup = (allSuppliers || []).find((s: any) => s.id === selectedSupplierId);
+          return (
+            <Box
+              mt={2}
+              p={3}
+              bg="purple.50"
+              borderRadius="lg"
+              borderWidth="1px"
+              borderColor="purple.200"
+              width="full"
+            >
+              <Flex justify="space-between" align="center" gap={4}>
+                <HStack gap={3}>
+                  <Badge colorPalette="purple" variant="solid">
+                    Direct Payment to Supplier
+                  </Badge>
+                  <Text fontSize="sm" fontWeight="bold" textTransform="capitalize" color="purple.900">
+                    {attachedSup?.name || "Selected Supplier"}
+                  </Text>
+                  {attachedSup?.mobile && (
+                    <Text fontSize="xs" color="purple.700">
+                      ({attachedSup.mobile})
+                    </Text>
+                  )}
+                </HStack>
+                {!isView && (
+                  <Button
+                    size="xs"
+                    variant="subtle"
+                    colorPalette="red"
+                    onClick={() => setSelectedSupplierId("")}
+                  >
+                    Remove
+                  </Button>
+                )}
+              </Flex>
+              <Text fontSize="xs" color="purple.700" mt={1}>
+                This bill's payment will be linked and shown in this supplier's ledger.
+              </Text>
+            </Box>
+          );
+        })()}
 
         {selectedReferenceId && (
           <Box
@@ -1438,6 +1551,9 @@ export const SalesModal = ({
                     PTS
                   </Text>
                 </HStack>
+                <Text fontSize="2xs" color="gray.500">
+                  (on ₹{eligibleReferralAmount.toLocaleString("en-IN")})
+                </Text>
               </Stack>
               {currentMode === "add" && (
                 <Flex align="center">

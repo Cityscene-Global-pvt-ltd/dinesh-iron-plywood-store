@@ -80,8 +80,22 @@ export const SupplierHistoryModal = ({
       });
     });
 
+    (supplier.directSales || []).forEach((sale: any) => {
+      const paidAmt = Number(sale.amountPaid) || 0;
+      if (paidAmt > 0) {
+        combined.push({
+          id: `sale-${sale.id}`,
+          date: sale.saleDate,
+          type: "DIRECT_SALE",
+          ref: `Direct Sales Bill (${sale.invoiceNumber}) - ${sale.customerName}`,
+          amount: 0,
+          paid: paidAmt,
+        });
+      }
+    });
+
     return combined.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-  }, [supplier.bills, supplierVouchers]);
+  }, [supplier.bills, supplierVouchers, supplier.directSales]);
 
   const totalAmountColumn = ledgerTransactions.reduce((sum, t) => sum + t.amount, 0);
   const totalPaid = ledgerTransactions.reduce((sum, t) => sum + t.paid, 0);
@@ -201,6 +215,14 @@ export const SupplierHistoryModal = ({
             <Tabs.Trigger value="orders">Purchase Orders</Tabs.Trigger>
             <Tabs.Trigger value="vouchers">Voucher History</Tabs.Trigger>
             <Tabs.Trigger value="ledger">Supplier Ledger</Tabs.Trigger>
+            <Tabs.Trigger value="otherLedger">
+              Other Ledger (Direct Sales)
+              {(supplier.directSales?.length || 0) > 0 && (
+                <Badge ml={2} colorPalette="purple" size="xs" variant="solid">
+                  {supplier.directSales?.length}
+                </Badge>
+              )}
+            </Tabs.Trigger>
           </Tabs.List>
 
           <Tabs.Content value="orders">
@@ -380,7 +402,12 @@ export const SupplierHistoryModal = ({
                         
                         exportData.push({
                           Date: formatDate(t.date),
-                          "Type / Ref": t.type === 'BILL' ? `Bill (${t.ref})` : `Voucher (${t.ref})`,
+                          "Type / Ref":
+                            t.type === "BILL"
+                              ? `Bill (${t.ref})`
+                              : t.type === "DIRECT_SALE"
+                                ? t.ref
+                                : `Voucher (${t.ref})`,
                           "Amount": amountCol,
                           Paid: t.paid,
                           Balance: runningBalance > 0 ? runningBalance : 0,
@@ -440,7 +467,17 @@ export const SupplierHistoryModal = ({
                           <Table.Row key={t.id} _hover={{ bg: "brand.50" }}>
                             <Table.Cell>{formatDate(t.date)}</Table.Cell>
                             <Table.Cell fontWeight="medium">
-                              {t.type === 'BILL' ? `Bill (${t.ref})` : <Badge colorPalette="purple" size="sm">Voucher: {t.ref}</Badge>}
+                              {t.type === "BILL" ? (
+                                `Bill (${t.ref})`
+                              ) : t.type === "DIRECT_SALE" ? (
+                                <Badge colorPalette="purple" size="sm">
+                                  {t.ref}
+                                </Badge>
+                              ) : (
+                                <Badge colorPalette="purple" size="sm">
+                                  Voucher: {t.ref}
+                                </Badge>
+                              )}
                             </Table.Cell>
                             <Table.Cell>{`₹${amountCol}`}</Table.Cell>
                             <Table.Cell color="green.600">{`₹${t.paid}`}</Table.Cell>
@@ -465,6 +502,80 @@ export const SupplierHistoryModal = ({
                     </Table.Footer>
                   )}
                 </Table.Root>
+              </Box>
+            </Stack>
+          </Tabs.Content>
+
+          <Tabs.Content value="otherLedger">
+            <Stack gap={3}>
+              <HStack justify="space-between">
+                <Text fontWeight="bold" fontSize="lg">
+                  Direct Sales Payments (Other Ledger)
+                </Text>
+                {(supplier.directSales || []).length > 0 && (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    colorPalette="purple"
+                    onClick={() => {
+                      const exportData = (supplier.directSales || []).map((s: any) => ({
+                        Date: formatDate(s.saleDate),
+                        "Invoice No": s.invoiceNumber,
+                        Customer: s.customerName,
+                        "Bill Total": Number(s.totalAmount || 0),
+                        "Paid to Supplier": Number(s.amountPaid || 0),
+                        Balance: Number(s.balance || 0),
+                      }));
+                      handleExport(exportData, "xlsx", `${supplier.name}_Other_Ledger`);
+                    }}
+                  >
+                    <MdOutlineDownload /> Export
+                  </Button>
+                )}
+              </HStack>
+              <Box borderRadius="md" borderWidth="1px" overflow="hidden">
+                <CustomTable
+                  columns={[
+                    { label: "Date", align: "start" as const },
+                    { label: "Invoice #", align: "start" as const },
+                    { label: "Customer", align: "start" as const },
+                    { label: "Bill Amount", align: "end" as const },
+                    { label: "Paid to Supplier", align: "end" as const },
+                    { label: "Balance", align: "end" as const },
+                    { label: "Status", align: "center" as const },
+                  ]}
+                  data={supplier.directSales || []}
+                  maxRows={8}
+                  renderRow={(s: any) => {
+                    const status = s.paymentStatus || "PENDING";
+                    const color = status === "PAID" ? "green" : status === "PARTIALLY_PAID" ? "orange" : "red";
+                    return (
+                      <Table.Row key={s.id} _hover={{ bg: "purple.50" }}>
+                        <Table.Cell fontSize="sm">{formatDate(s.saleDate)}</Table.Cell>
+                        <Table.Cell fontSize="sm" fontWeight="bold" color="purple.700">
+                          {s.invoiceNumber}
+                        </Table.Cell>
+                        <Table.Cell fontSize="sm" textTransform="capitalize">
+                          {s.customerName}
+                        </Table.Cell>
+                        <Table.Cell fontSize="sm" textAlign="end">
+                          ₹{Number(s.totalAmount || 0).toFixed(2)}
+                        </Table.Cell>
+                        <Table.Cell fontSize="sm" textAlign="end" fontWeight="bold" color="green.600">
+                          ₹{Number(s.amountPaid || 0).toFixed(2)}
+                        </Table.Cell>
+                        <Table.Cell fontSize="sm" textAlign="end" fontWeight="bold" color="red.600">
+                          ₹{Number(s.balance || 0).toFixed(2)}
+                        </Table.Cell>
+                        <Table.Cell textAlign="center">
+                          <Badge colorPalette={color} size="sm" variant="subtle">
+                            {status}
+                          </Badge>
+                        </Table.Cell>
+                      </Table.Row>
+                    );
+                  }}
+                />
               </Box>
             </Stack>
           </Tabs.Content>

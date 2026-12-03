@@ -227,13 +227,16 @@ const Inventory = () => {
 
     const formData = new FormData();
     formData.append("file", file);
+    if (activeTab !== "all") {
+      formData.append("inventoryType", activeTab.toUpperCase());
+    }
 
     try {
-      await uploadInventory(formData).unwrap();
-      toast.success("Inventory Updated!");
+      const res = await uploadInventory(formData).unwrap();
+      toast.success(res?.message || "Inventory Updated!");
       e.target.value = null;
-    } catch (err) {
-      toast.error("Upload Failed!");
+    } catch (err: any) {
+      toast.error(err?.data?.message || "Upload Failed!");
     } finally {
       e.target.value = "";
     }

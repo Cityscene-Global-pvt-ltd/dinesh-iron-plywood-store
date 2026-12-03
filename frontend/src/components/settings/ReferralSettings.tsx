@@ -70,7 +70,7 @@ export const ReferralSettings = ({
     }
   };
 
-  const sampleAmount = 100;
+  const sampleAmount = 1000;
   const calculatedPoints =
     (sampleAmount * (Math.max(0, Number(percent)) || 0)) / 100;
 
@@ -165,7 +165,7 @@ export const ReferralSettings = ({
           borderColor="brand.200"
           borderStyle="dashed"
         >
-          <Flex justify="space-between" align="center">
+          <Flex justify="space-between" align="center" wrap="wrap" gap={2}>
             <HStack gap={2} color="brand.700">
               <MdInfoOutline />
               <Text fontSize="sm" fontWeight="semibold">
@@ -174,13 +174,16 @@ export const ReferralSettings = ({
             </HStack>
             <HStack gap={2}>
               <Text fontSize="sm" color="fg.muted">
-                On ₹100 Sale →
+                On ₹1,000 Sale →
               </Text>
               <Badge colorPalette="yellow" variant="solid" size="lg">
                 {calculatedPoints.toFixed(2)} Points
               </Badge>
             </HStack>
           </Flex>
+          <Text fontSize="xs" color="fg.muted" mt={2}>
+            Points are calculated in ₹1,000 multiples only (e.g., a ₹5,400 or ₹5,700 sale earns points for ₹5,000).
+          </Text>
         </Box>
       </Stack>
     </Box>

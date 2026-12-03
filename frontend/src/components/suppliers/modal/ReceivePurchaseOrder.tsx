@@ -72,6 +72,7 @@ export const ReceivePurchaseOrder = ({
     getISTDateString(new Date()),
   );
   const [vehicleNumber, setVehicleNumber] = useState<string>("");
+  const [billGstType, setBillGstType] = useState<"LOCAL" | "INTERSTATE" | "NONE">("LOCAL");
   const [currentMode, setCurrentMode] = useState(initialMode);
   const [isAddingPayment, setIsAddingPayment] = useState(false);
   const [paymentForm, setPaymentForm] = useState({
@@ -99,6 +100,7 @@ export const ReceivePurchaseOrder = ({
         setBillNumber(bill.billNumber || "");
         setBillDate(getISTDateString(bill.billDate));
         setVehicleNumber(bill.vehicleNumber || "");
+        setBillGstType((bill.gstType as any) || (orderData?.gstType as any) || "LOCAL");
         setFreight(Number(bill.freightCharges) || 0);
         setAmountPaid(Number(bill.amountPaid) || 0);
 
@@ -133,6 +135,8 @@ export const ReceivePurchaseOrder = ({
           setReferenceNo(bill.payments[0].referenceNumber || "");
         }
       } else if (orderData) {
+        const initialGst = (orderData.gstType as any) || "LOCAL";
+        setBillGstType(initialGst);
         setBillNumber("");
         setBillDate(getISTDateString(new Date()));
         setVehicleNumber(orderData.lrNumber || orderData.lr_number || "");
@@ -155,10 +159,15 @@ export const ReceivePurchaseOrder = ({
             priceBeforeDisc - (priceBeforeDisc * discPercent) / 100;
 
           const taxableValue = qty * finalPrice;
-          const cgst = Number(i.cgst) || 0;
-          const sgst = Number(i.sgst) || 0;
-          const igst = Number(i.igst) || 0;
-          const totalRate = orderData?.gstType === "LOCAL" ? cgst + sgst : igst;
+          const cgst = initialGst === "NONE" ? 0 : Number(i.cgst) || 0;
+          const sgst = initialGst === "NONE" ? 0 : Number(i.sgst) || 0;
+          const igst = initialGst === "NONE" ? 0 : Number(i.igst) || 0;
+          const totalRate =
+            initialGst === "NONE"
+              ? 0
+              : initialGst === "LOCAL"
+                ? cgst + sgst
+                : igst;
           const gstAmount = (taxableValue * totalRate) / 100;
 
           const totalQty = qty * cRate;
@@ -217,7 +226,12 @@ export const ReceivePurchaseOrder = ({
       const sgst = Number(item.sgst) || 0;
       const igst = Number(item.igst) || 0;
 
-      const totalRate = orderData?.gstType === "LOCAL" ? cgst + sgst : igst;
+      const totalRate =
+        billGstType === "NONE"
+          ? 0
+          : billGstType === "LOCAL"
+            ? cgst + sgst
+            : igst;
       const gstAmount = (taxableValue * totalRate) / 100;
 
       const priceAfterGst = Number(taxableValue) + Number(gstAmount);
@@ -236,6 +250,52 @@ export const ReceivePurchaseOrder = ({
       };
       return updated;
     });
+  };
+
+  const gstTypeCollection = useMemo(
+    () =>
+      createListCollection({
+        items: [
+          { label: "No GST", value: "NONE" },
+          { label: "Local (CGST + SGST)", value: "LOCAL" },
+          { label: "Interstate (IGST)", value: "INTERSTATE" },
+        ],
+      }),
+    [],
+  );
+
+  const handleBillGstTypeChange = (nextGstType: "LOCAL" | "INTERSTATE" | "NONE") => {
+    setBillGstType(nextGstType);
+    setItems((prev) =>
+      prev.map((item) => {
+        const qty = Number(item.receivedQty) || 0;
+        const cRate = Math.max(0, Number(item.conversionRate) || 1);
+        const taxableValue = Number(item.taxableValue) || 0;
+        const cgst = nextGstType === "NONE" ? 0 : Number(item.cgst) || 0;
+        const sgst = nextGstType === "NONE" ? 0 : Number(item.sgst) || 0;
+        const igst = nextGstType === "NONE" ? 0 : Number(item.igst) || 0;
+        const totalRate =
+          nextGstType === "NONE"
+            ? 0
+            : nextGstType === "LOCAL"
+              ? cgst + sgst
+              : igst;
+        const gstAmount = (taxableValue * totalRate) / 100;
+        const priceAfterGst = taxableValue + gstAmount;
+        const totalQty = qty * cRate;
+        const buyingPrice = totalQty > 0 ? priceAfterGst / totalQty : 0;
+
+        return {
+          ...item,
+          cgst: nextGstType === "LOCAL" ? cgst : 0,
+          sgst: nextGstType === "LOCAL" ? sgst : 0,
+          igst: nextGstType === "INTERSTATE" ? igst : 0,
+          gstAmount,
+          priceAfterGst,
+          buyingPrice,
+        };
+      }),
+    );
   };
 
   const paymentMethods = useMemo(
@@ -318,10 +378,10 @@ export const ReceivePurchaseOrder = ({
         return toast.error(`Price of ${item.name} must be greater than 0`);
       }
 
-      if (orderData?.gstType !== "NONE") {
+      if (billGstType !== "NONE") {
         const hasInvalidTax = items.some((item) => {
           const taxRate =
-            orderData.gstType === "INTERSTATE"
+            billGstType === "INTERSTATE"
               ? Number(item.igst || 0)
               : Number(item.cgst || 0) + Number(item.sgst || 0);
 
@@ -344,7 +404,7 @@ export const ReceivePurchaseOrder = ({
       billNumber: billNumber,
       billDate: billDate,
       vehicleNumber: vehicleNumber,
-      gstType: orderData.gstType,
+      gstType: billGstType,
       items: items.map((item) => ({
         productId: item.productId,
         hsn: item.hsn,
@@ -437,12 +497,12 @@ export const ReceivePurchaseOrder = ({
     { label: "Received", align: "start" as const },
     { label: "Rate/Conv.", align: "end" as const },
     { label: "Disc%", align: "end" as const },
-    ...(orderData?.gstType === "LOCAL"
+    ...(billGstType === "LOCAL"
       ? [
           { label: "CGST", align: "end" as const },
           { label: "SGST", align: "end" as const },
         ]
-      : orderData?.gstType === "INTERSTATE"
+      : billGstType === "INTERSTATE"
         ? [{ label: "IGST", align: "end" as const }]
         : []),
     ...(isReadOnly
@@ -566,13 +626,32 @@ export const ReceivePurchaseOrder = ({
                 {formatDate(orderData?.orderDate)}
               </Text>
             </VStack>
-            <VStack align="start" gap={0}>
+            <VStack align="start" gap={1}>
               <Text fontSize="xs" color="orange.700">
                 GST Type
               </Text>
-              <Text fontWeight="bold" fontSize="sm">
-                {orderData?.gstType || "N/A"}
-              </Text>
+              <SelectRoot
+                collection={gstTypeCollection}
+                value={[billGstType]}
+                onValueChange={(e) => {
+                  if (e.value[0]) {
+                    handleBillGstTypeChange(e.value[0] as any);
+                  }
+                }}
+                disabled={isReadOnly}
+                size="xs"
+              >
+                <SelectTrigger bg="white" minW="170px">
+                  <SelectValueText />
+                </SelectTrigger>
+                <SelectContent portalled={false}>
+                  {gstTypeCollection.items.map((i) => (
+                    <SelectItem item={i} key={i.value}>
+                      {i.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </SelectRoot>
             </VStack>
           </Grid>
           <Separator borderColor="orange.300" />
@@ -822,7 +901,7 @@ export const ReceivePurchaseOrder = ({
                   </VStack>
                 </Table.Cell>
 
-                {orderData?.gstType === "LOCAL" ? (
+                {billGstType === "LOCAL" ? (
                   <>
                     <Table.Cell>
                       <VStack gap={1} align="end" justify="center" minH="55px">
@@ -871,7 +950,7 @@ export const ReceivePurchaseOrder = ({
                       </VStack>
                     </Table.Cell>
                   </>
-                ) : orderData?.gstType === "INTERSTATE" ? (
+                ) : billGstType === "INTERSTATE" ? (
                   <Table.Cell>
                     <VStack gap={1} align="end" justify="center" minH="55px">
                       <Input

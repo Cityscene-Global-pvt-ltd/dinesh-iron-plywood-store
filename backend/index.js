@@ -66,7 +66,14 @@ app.use("/api/advances", advanceRoutes);
 app.use("/api/salary", salaryRoutes);
 
 const PORT = process.env.PORT || 5000;
-server.listen(PORT, async () => {
-  console.log(`Server running on port ${PORT}`);
-  await runAutoMigrations();
-});
+const startServer = async () => {
+  try {
+    await runAutoMigrations();
+  } catch (err) {
+    console.error("Startup migration error:", err);
+  }
+  server.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
+  });
+};
+startServer();

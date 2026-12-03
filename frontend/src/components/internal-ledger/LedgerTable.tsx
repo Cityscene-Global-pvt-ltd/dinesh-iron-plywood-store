@@ -12,6 +12,8 @@ export interface LedgerRecord {
   amountPaid: number;
   balance: number;
   date: string;
+  linkedInvoiceNumber?: string;
+  linkedCustomerName?: string;
 }
 
 interface LedgerTableProps {
@@ -73,6 +75,12 @@ const LedgerTable = ({ data, onView, onEdit, isLoading }: LedgerTableProps) => {
                 textTransform="capitalize"
               >
                 {record.name}
+                {record.linkedInvoiceNumber && (
+                  <Badge ml={2} colorPalette="purple" variant="subtle" size="xs">
+                    Sales Bill: {record.linkedInvoiceNumber}
+                    {record.linkedCustomerName ? ` (${record.linkedCustomerName})` : ""}
+                  </Badge>
+                )}
               </Table.Cell>
               <Table.Cell py={4} px={4} color="fg.muted">
                 {formatDate(record.date)}
