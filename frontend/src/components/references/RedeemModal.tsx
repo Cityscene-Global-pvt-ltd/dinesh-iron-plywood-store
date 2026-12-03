@@ -57,6 +57,9 @@ export const RedeemModal = ({
     }
   }, [isOpen, reference]);
 
+  const roundToNearestThousand = (value: number) =>
+    Math.round(value / 1000) * 1000;
+
   const handlePointsChange = (val: string) => {
     if (val === "") {
       setPoints("");
@@ -67,7 +70,7 @@ export const RedeemModal = ({
     if (Number.isNaN(num) || num < 0) return;
     const clamped = Math.min(num, availablePoints);
     setPoints(clamped);
-    setAmount(clamped); // Default 1 pt = ₹1
+    setAmount(roundToNearestThousand(clamped));
   };
 
   const numPoints = Number(points);
@@ -86,7 +89,7 @@ export const RedeemModal = ({
 
   const handleRedeemAll = () => {
     setPoints(availablePoints);
-    setAmount(availablePoints);
+    setAmount(roundToNearestThousand(availablePoints));
   };
 
   const handleConfirm = async () => {
@@ -264,7 +267,7 @@ export const RedeemModal = ({
                 <Field.Label>
                   Amount (₹) *
                   <Text as="span" fontSize="xs" color="gray.500" ml={1}>
-                    (1 Pt = ₹1)
+                    (Nearest ₹1,000)
                   </Text>
                 </Field.Label>
                 <Input

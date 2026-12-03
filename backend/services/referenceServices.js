@@ -136,7 +136,11 @@ export const redeemPoints = async (referenceId, data, user) => {
     throw new Error("Points to redeem must be greater than 0");
   }
 
-  const amount = Number(data.amount !== undefined ? data.amount : points);
+  const amount = Number(
+    data.amount !== undefined
+      ? data.amount
+      : Math.round(points / 1000) * 1000,
+  );
   const redemptionId = uuidv4();
 
   const redemptionPayload = {
