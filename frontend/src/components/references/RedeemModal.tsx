@@ -64,10 +64,25 @@ export const RedeemModal = ({
       return;
     }
     const num = Number(val);
-    if (num < 0) return;
-    setPoints(num);
-    setAmount(num); // Default 1 pt = ₹1
+    if (Number.isNaN(num) || num < 0) return;
+    const clamped = Math.min(num, availablePoints);
+    setPoints(clamped);
+    setAmount(clamped); // Default 1 pt = ₹1
   };
+
+  const numPoints = Number(points);
+  const numAmount = Number(amount);
+  const isPointsInvalid =
+    points !== "" && (Number.isNaN(numPoints) || numPoints <= 0 || numPoints > availablePoints);
+  const isConfirmDisabled =
+    availablePoints <= 0 ||
+    points === "" ||
+    amount === "" ||
+    Number.isNaN(numPoints) ||
+    Number.isNaN(numAmount) ||
+    numPoints <= 0 ||
+    numPoints > availablePoints ||
+    numAmount < 0;
 
   const handleRedeemAll = () => {
     setPoints(availablePoints);
@@ -130,7 +145,7 @@ export const RedeemModal = ({
       onConfirm={handleConfirm}
       confirmLabel="Confirm Redemption"
       loading={isLoading}
-      disableConfirm={availablePoints <= 0}
+      disableConfirm={isConfirmDisabled}
     >
       <Stack gap={5}>
         {/* Reference Info Card */}
@@ -211,7 +226,7 @@ export const RedeemModal = ({
           <>
             {/* Redemption Inputs */}
             <Grid templateColumns="2fr 1fr" gap={4}>
-              <Field.Root required>
+              <Field.Root required invalid={isPointsInvalid}>
                 <Field.Label>
                   Points to Redeem *
                   <Text as="span" fontSize="xs" color="gray.500" ml={2}>
@@ -238,18 +253,34 @@ export const RedeemModal = ({
                     Max
                   </Button>
                 </HStack>
+                {isPointsInvalid && (
+                  <Field.ErrorText>
+                    Enter between 1 and {availablePoints} points.
+                  </Field.ErrorText>
+                )}
               </Field.Root>
 
               <Field.Root required>
-                <Field.Label>Amount (₹) *</Field.Label>
+                <Field.Label>
+                  Amount (₹) *
+                  <Text as="span" fontSize="xs" color="gray.500" ml={1}>
+                    (1 Pt = ₹1)
+                  </Text>
+                </Field.Label>
                 <Input
                   type="number"
                   value={amount}
                   placeholder="₹ Amount"
                   min={0}
-                  onChange={(e) =>
-                    setAmount(e.target.value === "" ? "" : Number(e.target.value))
-                  }
+                  onChange={(e) => {
+                    if (e.target.value === "") {
+                      setAmount("");
+                      return;
+                    }
+                    const nextAmount = Number(e.target.value);
+                    if (Number.isNaN(nextAmount) || nextAmount < 0) return;
+                    setAmount(nextAmount);
+                  }}
                   onWheel={(e) => (e.target as HTMLInputElement).blur()}
                 />
               </Field.Root>

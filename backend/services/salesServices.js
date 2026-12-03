@@ -56,6 +56,25 @@ export const processNewSale = async (data, creator, user) => {
     emitGlobalUpdate(["Customers"]);
   }
 
+  let calculatedEarnedPoints = 0;
+  if (data.referenceId) {
+    const storedReferralPercent =
+      await settingsRepo.getSettingValueByKeyDB("referral_percent");
+    const parsedPercent = Number(storedReferralPercent);
+    const referralPercent =
+      storedReferralPercent !== null &&
+      storedReferralPercent !== undefined &&
+      String(storedReferralPercent).trim() !== "" &&
+      Number.isFinite(parsedPercent)
+        ? parsedPercent
+        : 5;
+    const eligibleReferralAmount =
+      Math.floor(Math.max(0, Number(data.totalAmount) || 0) / 1000) * 1000;
+    calculatedEarnedPoints = Math.round(
+      (eligibleReferralAmount * referralPercent) / 100,
+    );
+  }
+
   const saleData = {
     id: saleId,
     invoiceNumber: data.invoiceNumber,
@@ -86,7 +105,7 @@ export const processNewSale = async (data, creator, user) => {
     paymentStatus: data.paymentStatus || "PENDING",
     creator,
     referenceId: data.referenceId || null,
-    earnedPoints: Number(data.earnedPoints) || 0,
+    earnedPoints: calculatedEarnedPoints,
     freightCharges: Number(data.freightCharges) || 0,
     customerId: finalCustomerId,
     supplierId: data.supplierId || null,
