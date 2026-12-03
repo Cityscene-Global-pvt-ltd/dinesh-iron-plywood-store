@@ -344,17 +344,14 @@ export const AddNewOrder = ({
         return toast.error(`Price is required for ${item.name}`);
 
       if (formData.gstType !== "NONE") {
-        if (Number(item.gstAmount) <= 0) {
-          return toast.error(`GST calculation missing for ${item.name}.`);
-        }
         if (
           formData.gstType === "LOCAL" &&
-          (Number(item.cgst) <= 0 || Number(item.sgst) <= 0)
+          (Number(item.cgst || 0) < 0 || Number(item.sgst || 0) < 0)
         ) {
-          return toast.error(`CGST/SGST values are required for ${item.name}`);
+          return toast.error(`CGST/SGST values cannot be negative for ${item.name}`);
         }
-        if (formData.gstType === "INTERSTATE" && Number(item.igst) <= 0) {
-          return toast.error(`IGST value is required for ${item.name}`);
+        if (formData.gstType === "INTERSTATE" && Number(item.igst || 0) < 0) {
+          return toast.error(`IGST value cannot be negative for ${item.name}`);
         }
       }
     }
@@ -1025,7 +1022,7 @@ export const AddNewOrder = ({
                 <SelectRoot
                   collection={gstRateCollection}
                   value={
-                    ["5", "9", "18"].includes(
+                    ["0", "5", "9", "12", "18", "28"].includes(
                       (
                         Number(item.cgst || 0) +
                         Number(item.sgst || 0) +

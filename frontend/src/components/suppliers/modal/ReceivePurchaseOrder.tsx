@@ -379,19 +379,16 @@ export const ReceivePurchaseOrder = ({
       }
 
       if (billGstType !== "NONE") {
-        const hasInvalidTax = items.some((item) => {
-          const taxRate =
-            billGstType === "INTERSTATE"
-              ? Number(item.igst || 0)
-              : Number(item.cgst || 0) + Number(item.sgst || 0);
-
-          return taxRate <= 0;
+        const hasNegativeTax = items.some((item) => {
+          return (
+            Number(item.cgst || 0) < 0 ||
+            Number(item.sgst || 0) < 0 ||
+            Number(item.igst || 0) < 0
+          );
         });
 
-        if (hasInvalidTax) {
-          return toast.error(
-            "GST rate is mandatory for all items when GST Type is not NONE.",
-          );
+        if (hasNegativeTax) {
+          return toast.error("GST rates cannot be negative.");
         }
       }
     }

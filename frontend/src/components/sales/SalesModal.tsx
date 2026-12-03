@@ -727,19 +727,17 @@ export const SalesModal = ({
     }
 
     if (data.gstType !== "NONE") {
-      const hasItemWithoutGst = data.items.some((item) => {
+      const hasNegativeGst = data.items.some((item) => {
         if (data.gstType === "LOCAL") {
-          return Number(item.cgst || 0) + Number(item.sgst || 0) <= 0;
+          return Number(item.cgst || 0) < 0 || Number(item.sgst || 0) < 0;
         } else if (data.gstType === "INTERSTATE") {
-          return Number(item.igst || 0) <= 0;
+          return Number(item.igst || 0) < 0;
         }
         return false;
       });
 
-      if (hasItemWithoutGst) {
-        errors.push(
-          `GST rates are mandatory for every item when tax type is ${data.gstType}`,
-        );
+      if (hasNegativeGst) {
+        errors.push("GST rates cannot be negative");
       }
     }
 
