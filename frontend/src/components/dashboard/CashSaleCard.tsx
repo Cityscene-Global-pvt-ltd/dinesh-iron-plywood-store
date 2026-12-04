@@ -3,12 +3,10 @@ import { MdMonetizationOn, MdAccountBalanceWallet } from "react-icons/md";
 import { useGetSalesQuery, useGetInternalLedgersQuery } from "@/store/apiSlice";
 import { CustomSpinner } from "../ui/CustomSpinner";
 import { getISTDateString } from "@/utils/dateUtils";
-import { useAuth } from "@/hooks/useAuth";
 
 const CashSaleCard = () => {
   const { data: sales, isLoading: isSalesLoading, isError: isSalesError } = useGetSalesQuery();
   const { data: ledgers, isLoading: isLedgersLoading, isError: isLedgersError } = useGetInternalLedgersQuery("CUSTOMER");
-  const { isSuperAdmin } = useAuth();
 
   if (isSalesLoading || isLedgersLoading) return <CustomSpinner message="Calculating Sales..." />;
   if (isSalesError || isLedgersError) return <Center p={10}><Text color="red.600">Error loading sales data</Text></Center>;
@@ -17,8 +15,6 @@ const CashSaleCard = () => {
 
   let totalCash = 0;
   let totalOnline = 0;
-  let pakkaCash = 0;
-  let kacchaCash = 0;
 
   const countedSaleIds = new Set<string>();
 
@@ -30,8 +26,6 @@ const CashSaleCard = () => {
           const amt = Number(payment.amount) || 0;
           if (payment.paymentMode === "CASH") {
             totalCash += amt;
-            if (sale.saleType === "PAKKA") pakkaCash += amt;
-            else kacchaCash += amt;
           } else {
             totalOnline += amt;
           }
@@ -49,8 +43,6 @@ const CashSaleCard = () => {
         const mode = sale.paymentMode || sale.payments?.[0]?.paymentMode || "CASH";
         if (mode === "CASH") {
           totalCash += amt;
-          if (sale.saleType === "PAKKA") pakkaCash += amt;
-          else kacchaCash += amt;
         } else {
           totalOnline += amt;
         }
@@ -66,8 +58,6 @@ const CashSaleCard = () => {
            const amt = Number(payment.amount) || 0;
            if (payment.paymentMode === "CASH") {
              totalCash += amt;
-             // Internal ledgers for customers are always Portal (KACCHA)
-             kacchaCash += amt;
            } else {
              totalOnline += amt;
            }
@@ -119,23 +109,10 @@ const CashSaleCard = () => {
 
       <Grid templateColumns="1fr" gap={4}>
         <Box bg="green.50" p={4} borderRadius="lg" border="1px solid" borderColor="green.100">
-          <HStack justify="space-between" mb={2}>
+          <HStack justify="space-between">
             <Text fontSize="sm" fontWeight="bold" color="green.800">CASH COLLECTION</Text>
             <Text fontSize="md" fontWeight="black" color="green.700">₹{totalCash.toLocaleString()}</Text>
           </HStack>
-
-          {isSuperAdmin && (
-            <HStack justify="space-between" pl={2} pr={2} mt={2}>
-              <VStack align="start" gap={0}>
-                <Text fontSize="xs" color="green.600">Online Portal</Text>
-                <Text fontSize="sm" fontWeight="bold" color="green.800">₹{pakkaCash.toLocaleString()}</Text>
-              </VStack>
-              <VStack align="end" gap={0}>
-                <Text fontSize="xs" color="green.600">Portal</Text>
-                <Text fontSize="sm" fontWeight="bold" color="green.800">₹{kacchaCash.toLocaleString()}</Text>
-              </VStack>
-            </HStack>
-          )}
         </Box>
 
         <Box bg="blue.50" p={4} borderRadius="lg" border="1px solid" borderColor="blue.100">

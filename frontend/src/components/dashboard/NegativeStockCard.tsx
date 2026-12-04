@@ -1,11 +1,9 @@
-import { useState } from "react";
 import {
   Box,
   Text,
   HStack,
   Badge,
   Table,
-  Tabs,
   Center,
 } from "@chakra-ui/react";
 import { MdError } from "react-icons/md";
@@ -13,15 +11,11 @@ import { CustomTable } from "../ui/CustomTable";
 import { Product } from "@/types/inventory";
 import { useGetInventoryQuery } from "@/store/apiSlice";
 import { CustomSpinner } from "../ui/CustomSpinner";
-import { useAuth } from "@/hooks/useAuth";
 import { useNavigate } from "react-router-dom";
 
 const NegativeStockCard = () => {
-  const { isSuperAdmin } = useAuth();
   const navigate = useNavigate();
   const { data: products, isLoading, isError } = useGetInventoryQuery();
-
-  const [activeTab, setActiveTab] = useState<string>("pakka");
 
   if (isLoading) return <CustomSpinner message="Checking Inventory..." />;
 
@@ -39,15 +33,7 @@ const NegativeStockCard = () => {
     );
 
   const filteredItems = (products || [])
-    .filter((item: any) => {
-      const isSameType = isSuperAdmin
-        ? item.inventoryType?.toLowerCase() === activeTab.toLowerCase()
-        : true;
-
-      const isNegativeStock = Number(item.availableStock) < 0;
-
-      return isSameType && isNegativeStock;
-    })
+    .filter((item: any) => Number(item.availableStock) < 0)
     .sort(
       (a: any, b: any) => Number(a.availableStock) - Number(b.availableStock),
     );
@@ -105,67 +91,49 @@ const NegativeStockCard = () => {
         </Badge>
       </HStack>
 
-      <Tabs.Root
-        value={activeTab}
-        onValueChange={(details) => setActiveTab(details.value)}
-      >
-        {isSuperAdmin && (
-          <Tabs.List mb={4} borderBottom="1px solid" borderColor="brand.100">
-            <Tabs.Trigger value="pakka" px={6} fontWeight="bold">
-              Online Portal
-            </Tabs.Trigger>
-            <Tabs.Trigger value="kaccha" px={6} fontWeight="bold">
-              Portal
-            </Tabs.Trigger>
-          </Tabs.List>
+      <CustomTable
+        columns={columns}
+        data={filteredItems}
+        maxRows={5}
+        renderRow={(item: Product, index: number) => (
+          <Table.Row key={index} _hover={{ bg: "red.50" }}>
+            <Table.Cell
+              py={3}
+              px={4}
+              color="brand.800"
+              fontWeight="bold"
+              textTransform="capitalize"
+              cursor="pointer"
+              _hover={{
+                textDecoration: "underline",
+                color: "brand.800",
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                navigate(`/inventory?viewItem=${item.id}`);
+              }}
+            >
+              {item.name}
+            </Table.Cell>
+
+            <Table.Cell
+              py={3}
+              px={4}
+              color="red.600"
+              fontWeight="bold"
+              textAlign="center"
+            >
+              {item.availableStock}
+            </Table.Cell>
+
+            <Table.Cell py={3} px={4}>
+              <Badge variant="solid" size="sm" colorPalette="red">
+                CRITICAL
+              </Badge>
+            </Table.Cell>
+          </Table.Row>
         )}
-
-        <Tabs.Content value={activeTab}>
-          <CustomTable
-            columns={columns}
-            data={filteredItems}
-            maxRows={5}
-            renderRow={(item: Product, index: number) => (
-              <Table.Row key={index} _hover={{ bg: "red.50" }}>
-                <Table.Cell
-                  py={3}
-                  px={4}
-                  color="brand.800"
-                  fontWeight="bold"
-                  textTransform="capitalize"
-                  cursor="pointer"
-                  _hover={{
-                    textDecoration: "underline",
-                    color: "brand.800",
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    navigate(`/inventory?viewItem=${item.id}&tab=${activeTab}`);
-                  }}
-                >
-                  {item.name}
-                </Table.Cell>
-
-                <Table.Cell
-                  py={3}
-                  px={4}
-                  color="red.600"
-                  fontWeight="bold"
-                  textAlign="center"
-                >
-                  {item.availableStock}
-                </Table.Cell>
-
-                <Table.Cell py={3} px={4}>
-                  <Badge variant="solid" size="sm" colorPalette="red">
-                    CRITICAL
-                  </Badge>
-                </Table.Cell>
-              </Table.Row>
-            )}
-          />
-        </Tabs.Content>
-      </Tabs.Root>
+      />
     </Box>
   );
 };

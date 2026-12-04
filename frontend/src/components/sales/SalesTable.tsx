@@ -29,7 +29,6 @@ const SalesTable = ({
   onDelete,
   onEdit,
   loading,
-  activeTab,
 }: SalesTableProps) => {
   const { isSuperAdmin, isAdmin } = useAuth();
 
@@ -37,9 +36,6 @@ const SalesTable = ({
     { label: "Date", align: "start" as const },
     { label: "Customer", align: "start" as const },
     { label: "Bill No", align: "start" as const },
-    ...(isSuperAdmin && activeTab === "all"
-      ? [{ label: "Type", align: "start" as const }]
-      : []),
     { label: "Total", align: "start" as const },
     { label: "Status & Balance", align: "center" as const },
     { label: "Action", align: "center" as const },
@@ -79,12 +75,7 @@ const SalesTable = ({
             </Table.Cell>
             <Table.Cell py={4} fontWeight="bold">
               {sale.invoiceNumber}
-            </Table.Cell>{" "}
-            {isSuperAdmin && activeTab === "all" && (
-              <Table.Cell py={4} fontWeight="bold">
-                {sale.saleType === "PAKKA" ? "Online Portal" : sale.saleType === "KACCHA" ? "Portal" : sale.saleType}
-              </Table.Cell>
-            )}
+            </Table.Cell>
             <Table.Cell py={4} fontWeight="bold">
               ₹{sale.totalAmount}
             </Table.Cell>

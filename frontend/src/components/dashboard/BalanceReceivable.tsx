@@ -21,7 +21,6 @@ const BalanceReceivable = () => {
   const { isSuperAdmin } = useAuth();
   const navigate = useNavigate();
   const { customerCreditDays } = useSystemSettings();
-  const [activeTab] = useState<string>("pakka");
   const [searchQuery, setSearchQuery] = useState("");
   
   const { data: sales, isLoading: isLoadingSales, isError: isErrorSales } = useGetSalesQuery();
@@ -41,7 +40,7 @@ const BalanceReceivable = () => {
       </Center>
     );
 
-  const processSalesData = (type: string) => {
+  const processSalesData = () => {
     const customerMap: Record<string, any> = {};
 
     (customers || []).forEach((customer: any) => {
@@ -57,9 +56,6 @@ const BalanceReceivable = () => {
     });
 
     (sales || [])
-      .filter((sale: any) =>
-        isSuperAdmin ? true : sale.saleType?.toLowerCase() === type.toLowerCase(),
-      )
       .forEach((sale: any) => {
         const customerKey = sale.customerId || sale.customerName?.trim().toLowerCase() || "unknown";
 
@@ -123,7 +119,7 @@ const BalanceReceivable = () => {
       .sort((a, b) => b.pendingBalance - a.pendingBalance);
   };
 
-  const filteredData = processSalesData(activeTab).filter((item: any) =>
+  const filteredData = processSalesData().filter((item: any) =>
     item.name.toLowerCase().includes(searchQuery.toLowerCase())
   );
   const totalReceivable = filteredData.reduce(
@@ -214,7 +210,7 @@ const BalanceReceivable = () => {
                     onClick={(e) => {
                       e.stopPropagation();
                       navigate(
-                        `/customers?openHistory=${item.customerId}&tab=${isSuperAdmin ? "all" : "pakka"}`,
+                        `/customers?openHistory=${item.customerId}`,
                       );
                     }}
                   >

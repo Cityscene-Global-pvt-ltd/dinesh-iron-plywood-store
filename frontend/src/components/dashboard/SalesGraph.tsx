@@ -25,14 +25,11 @@ import {
   ResponsiveContainer,
 } from "recharts";
 import { useGetSalesQuery, useGetReturnsQuery } from "@/store/apiSlice";
-import { useAuth } from "@/hooks/useAuth";
 import { getISTDateString, getSafeDate } from "@/utils/dateUtils";
 import { CustomSpinner } from "../ui/CustomSpinner";
 
 const SalesGraph = () => {
-  const { isSuperAdmin } = useAuth();
   const [activeTab, setActiveTab] = useState<string>("totalSales");
-  const [billType, setBillType] = useState<string>("total");
   const [timeRange, setTimeRange] = useState<string>("monthly");
 
   const {
@@ -70,20 +67,8 @@ const SalesGraph = () => {
   const chartData = useMemo(() => {
     if (!sales) return [];
 
-    const filteredSales = sales.filter((s: any) =>
-      isSuperAdmin
-        ? billType === "total"
-          ? true
-          : s.saleType?.toLowerCase() === billType.toLowerCase()
-        : true,
-    );
-    const filteredReturns = (returns || []).filter((r: any) =>
-      isSuperAdmin
-        ? billType === "total"
-          ? true
-          : r.saleType?.toLowerCase() === billType.toLowerCase()
-        : true,
-    );
+    const filteredSales = sales;
+    const filteredReturns = returns || [];
 
     if (timeRange === "weekly") {
       return [...Array(7)].map((_, i) => {
@@ -209,8 +194,6 @@ const SalesGraph = () => {
     timeRange,
     currentYear,
     currentMonthIdx,
-    billType,
-    isSuperAdmin,
   ]);
 
   const grandTotal = useMemo(() => {
@@ -297,40 +280,6 @@ const SalesGraph = () => {
             </Tabs.Root>
           </HStack>
         </HStack>
-
-        {isSuperAdmin && (
-          <Tabs.Root
-            value={billType}
-            onValueChange={(e) => setBillType(e.value)}
-            variant="subtle"
-            size="sm"
-          >
-            <Tabs.List gap={4}>
-              <Tabs.Trigger
-                value="total"
-                fontWeight="bold"
-                _selected={{ color: "brand.600", borderBottom: "2px solid" }}
-              >
-                Total
-              </Tabs.Trigger>
-
-              <Tabs.Trigger
-                value="pakka"
-                fontWeight="bold"
-                _selected={{ color: "brand.600", borderBottom: "2px solid" }}
-              >
-                Online Portal
-              </Tabs.Trigger>
-              <Tabs.Trigger
-                value="kaccha"
-                fontWeight="bold"
-                _selected={{ color: "brand.600", borderBottom: "2px solid" }}
-              >
-                Portal
-              </Tabs.Trigger>
-            </Tabs.List>
-          </Tabs.Root>
-        )}
 
         <Box h="300px" w="100%">
           <ResponsiveContainer width="100%" height="100%">

@@ -5,7 +5,6 @@ import {
   Stack,
   Flex,
   Text,
-  Tabs,
   HStack,
   Badge,
   Icon,
@@ -15,7 +14,6 @@ import { BillingModal } from "@/components/billings/modal/BillingModal";
 import { HistoryModal } from "@/components/billings/modal/HistoryModal";
 import {
   useGetCompanyQuery,
-  useGetDummyCompanyQuery,
   useGetReturnsQuery,
   useGetSalesQuery,
   useSendInvoiceMailMutation,
@@ -24,7 +22,6 @@ import { Sale } from "@/types/sales";
 import { toast } from "@/utils/toast";
 import { generateInvoicePDF, sendInvoiceEmail } from "@/utils/pdfGenerator";
 import SearchBar from "@/components/ui/SearchBar";
-import { useAuth } from "@/hooks/useAuth";
 import SalesSummaryCard from "@/components/sales/SalesSummaryCard";
 import { Button } from "@/components/ui/button";
 import { MdOutlineDownload, MdReceiptLong } from "react-icons/md";
@@ -37,21 +34,16 @@ import { DateRangeFilter } from "@/components/ui/DateRangeFilter";
 import PaymentSummaryCard from "@/components/sales/PaymentSummaryCard";
 
 export const BillingPage = () => {
-  const { isSuperAdmin } = useAuth();
   const { exportFormat, invoiceTerms } = useSystemSettings();
   const { data: allSales = [], isLoading } = useGetSalesQuery();
   const { data: allReturns = [] } = useGetReturnsQuery();
   const { data: companyData = [] } = useGetCompanyQuery();
-  const { data: dummyCompanyData = [] } = useGetDummyCompanyQuery(undefined, {
-    skip: !isSuperAdmin,
-  });
   const [sendMail] = useSendInvoiceMailMutation();
 
   const [selectedBill, setSelectedBill] = useState<Sale | null>(null);
   const [isBillingOpen, setIsBillingOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [modalMode, setModalMode] = useState<"view" | "edit">("view");
-  const [activeTab, setActiveTab] = useState<string>("pakka");
   const [customerHistory, setCustomerHistory] = useState<Sale[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [timeFilter, setTimeFilter] = useState<
@@ -66,14 +58,9 @@ export const BillingPage = () => {
 
   useEffect(() => {
     const viewSaleId = searchParams.get("viewSale");
-    const tabParam = searchParams.get("tab");
 
     if (viewSaleId && allSales.length > 0) {
       const exists = allSales.find((s: any) => s.id === viewSaleId);
-
-      if (tabParam) {
-        setActiveTab(tabParam);
-      }
 
       if (exists) {
         setSelectedBill(exists);
@@ -82,6 +69,7 @@ export const BillingPage = () => {
 
         const newParams = new URLSearchParams(searchParams);
         newParams.delete("viewSale");
+        newParams.delete("tab");
         setSearchParams(newParams, { replace: true });
       }
     }
@@ -94,12 +82,6 @@ export const BillingPage = () => {
 
   const filteredSales = useMemo(() => {
     return allSales.filter((s: Sale) => {
-      const matchesTab = isSuperAdmin
-        ? activeTab === "all"
-          ? true
-          : s.saleType === activeTab.toUpperCase()
-        : true;
-
       const matchesSearch =
         s.invoiceNumber?.toLowerCase().includes(searchQuery.toLowerCase()) ||
         s.customerName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -139,9 +121,9 @@ export const BillingPage = () => {
         matchesDate = sDate >= start.getTime() && sDate <= end.getTime();
       }
 
-      return matchesTab && matchesSearch && matchesTime && matchesDate;
+      return matchesSearch && matchesTime && matchesDate;
     });
-  }, [allSales, activeTab, searchQuery, timeFilter, appliedDates]);
+  }, [allSales, searchQuery, timeFilter, appliedDates]);
 
   const groupedSales = useMemo(() => {
     const groups: Record<string, Sale> = {};
@@ -227,26 +209,15 @@ export const BillingPage = () => {
   };
 
   const handleDownloadPdf = (sale: any) => {
-    const activeCompany = isSuperAdmin
-      ? sale.saleType === "PAKKA"
-        ? companyData
-        : dummyCompanyData
-      : companyData;
-    generateInvoicePDF(sale, activeCompany, allReturns, invoiceTerms);
+    generateInvoicePDF(sale, companyData, allReturns, invoiceTerms);
   };
 
   const handleSendEmailPdf = async (sale: any) => {
     try {
-      const activeCompany = isSuperAdmin
-        ? sale.saleType === "PAKKA"
-          ? companyData
-          : dummyCompanyData
-        : companyData;
-
       await sendInvoiceEmail(
         sendMail,
         sale,
-        activeCompany,
+        companyData,
         allReturns,
         invoiceTerms,
       );
@@ -387,32 +358,7 @@ export const BillingPage = () => {
           </Box>
         )}
 
-        <Tabs.Root
-          lazyMount
-          value={activeTab}
-          onValueChange={(e) => setActiveTab(e.value)}
-        >
-          {isSuperAdmin && (
-            <Tabs.List
-              bg="bg.muted"
-              p="1"
-              borderRadius="lg"
-              mb={6}
-              width="400px"
-            >
-              <Tabs.Trigger value="pakka" flex="1" borderRadius="md">
-                Online Portal
-              </Tabs.Trigger>
-              <Tabs.Trigger value="kaccha" flex="1" borderRadius="md">
-                Portal
-              </Tabs.Trigger>
-              <Tabs.Trigger value="all" flex="1">
-                All Sales
-              </Tabs.Trigger>
-              <Tabs.Indicator />
-            </Tabs.List>
-          )}
-
+        <Stack gap={6}>
           <HStack gap="4" width="full">
             <Box flex="1">
               <SearchBar
@@ -430,46 +376,16 @@ export const BillingPage = () => {
             </Button>
           </HStack>
 
-          <Tabs.Content value="pakka">
-            <BillingTable
-              bills={groupedSales}
-              onView={(b) => handleBillingAction("view", b)}
-              onEdit={(b) => handleBillingAction("edit", b)}
-              onHistory={handleHistoryAction}
-              onDownloadPdf={handleDownloadPdf}
-              loading={isLoading}
-              activeTab={activeTab}
-              onSendEmail={handleSendEmailPdf}
-            />
-          </Tabs.Content>
-
-          <Tabs.Content value="kaccha">
-            <BillingTable
-              bills={filteredSales}
-              onView={(b) => handleBillingAction("view", b)}
-              onEdit={(b) => handleBillingAction("edit", b)}
-              onHistory={handleHistoryAction}
-              onDownloadPdf={handleDownloadPdf}
-              loading={isLoading}
-              activeTab={activeTab}
-              onSendEmail={handleSendEmailPdf}
-            />
-          </Tabs.Content>
-          {activeTab === "all" && (
-            <Tabs.Content value="all">
-              <BillingTable
-                bills={filteredSales}
-                onView={(b) => handleBillingAction("view", b)}
-                onEdit={(b) => handleBillingAction("edit", b)}
-                onHistory={handleHistoryAction}
-                onDownloadPdf={handleDownloadPdf}
-                loading={isLoading}
-                activeTab={activeTab}
-                onSendEmail={handleSendEmailPdf}
-              />
-            </Tabs.Content>
-          )}
-        </Tabs.Root>
+          <BillingTable
+            bills={groupedSales}
+            onView={(b) => handleBillingAction("view", b)}
+            onEdit={(b) => handleBillingAction("edit", b)}
+            onHistory={handleHistoryAction}
+            onDownloadPdf={handleDownloadPdf}
+            loading={isLoading}
+            onSendEmail={handleSendEmailPdf}
+          />
+        </Stack>
       </Stack>
 
       {selectedBill && (

@@ -5,7 +5,6 @@ import {
   Stack,
   Flex,
   Text,
-  Tabs,
   HStack,
   Center,
   Badge,
@@ -29,7 +28,6 @@ import {
   useUpdateSupplierOrderMutation,
   useDeleteSupplierOrderMutation,
   useReceivePurchaseOrderMutation,
-  useGetDummyCompanyQuery,
   useGetVouchersQuery,
 } from "@/store/apiSlice";
 import { toast } from "@/utils/toast";
@@ -38,7 +36,6 @@ import SearchBar from "@/components/ui/SearchBar";
 import { CustomDeleteDialog } from "@/components/ui/CustomDeleteDialog";
 import { CustomSpinner } from "@/components/ui/CustomSpinner";
 import { useSearchParams } from "react-router-dom";
-import { useAuth } from "@/hooks/useAuth";
 import { transformSupplierData } from "@/exportConfigs/supplierExport";
 import { handleExport } from "@/utils/export";
 import { useSystemSettings } from "@/hooks/useSystemSettings";
@@ -46,14 +43,10 @@ import { ReceivePurchaseOrder } from "@/components/suppliers/modal/ReceivePurcha
 import { generateSupplierPDF } from "@/utils/pdfGenerator";
 
 export const SupplierPage = () => {
-  const { isSuperAdmin } = useAuth();
   const { exportFormat } = useSystemSettings();
   const { data: suppliers = [], isLoading } = useGetSuppliersQuery();
   const { data: products = [] } = useGetInventoryQuery();
   const { data: companyData = [] } = useGetCompanyQuery();
-  const { data: dummyCompanyData = [] } = useGetDummyCompanyQuery(undefined, {
-    skip: !isSuperAdmin,
-  });
   const { data: vouchers = [] } = useGetVouchersQuery();
   const [addSupplier] = useAddSupplierMutation();
   const [updateSupplier] = useUpdateSupplierMutation();
@@ -74,7 +67,6 @@ export const SupplierPage = () => {
   const [activeModal, setActiveModal] = useState<"supplier" | "history" | null>(
     null,
   );
-  const [activeTab, setActiveTab] = useState<string>("pakka");
   const [supplierToDelete, setSupplierToDelete] = useState<Supplier | null>(
     null,
   );
@@ -87,14 +79,9 @@ export const SupplierPage = () => {
   useEffect(() => {
     const openHistoryId = searchParams.get("openHistory");
     const billId = searchParams.get("billId");
-    const tabParam = searchParams.get("tab");
 
     if (openHistoryId && suppliers.length > 0) {
       const targetSupplier = suppliers.find((s: any) => s.id === openHistoryId);
-
-      if (tabParam) {
-        setActiveTab(tabParam);
-      }
 
       if (targetSupplier) {
         setSelectedSupplierId(targetSupplier.id);
@@ -121,6 +108,7 @@ export const SupplierPage = () => {
       const newParams = new URLSearchParams(searchParams);
       newParams.delete("openHistory");
       newParams.delete("billId");
+      newParams.delete("tab");
       setSearchParams(newParams, { replace: true });
     }
   }, [searchParams, suppliers, setSearchParams]);
@@ -134,27 +122,15 @@ export const SupplierPage = () => {
 
       if (!matchesSearch) return null;
 
-      const filteredOrders = (s.orders || []).filter(
-        (o: any) => o.orderType === activeTab.toUpperCase(),
-      );
-
-      const activeOrderIds = filteredOrders.map((o: any) => o.id);
-
-      const filteredBills = (s.bills || []).filter((b: any) =>
-        activeOrderIds.includes(b.poId),
-      );
-
       return {
         ...s,
-        orders: filteredOrders,
-        bills: filteredBills,
+        orders: s.orders || [],
+        bills: s.bills || [],
       };
     })
     .filter(Boolean);
 
-  const filteredProducts = products.filter(
-    (p: any) => p.inventoryType === activeTab.toUpperCase(),
-  );
+  const filteredProducts = products;
 
   const selectedSupplier =
     displaySuppliers.find((s: any) => s.id === selectedSupplierId) || null;
@@ -171,11 +147,7 @@ export const SupplierPage = () => {
       v.status === "APPROVED"
   );
 
-  const activeCompanyData = isSuperAdmin
-    ? activeTab === "pakka"
-      ? companyData
-      : dummyCompanyData
-    : companyData;
+  const activeCompanyData = companyData;
 
   const handleSupplierAction = (
     mode: "view" | "edit" | "add",
@@ -238,7 +210,7 @@ export const SupplierPage = () => {
       supplierId: selectedSupplier.id,
       orderNumber: orderData.orderNumber,
       orderDate: orderData.orderDate,
-      orderType: activeTab.toUpperCase(),
+      orderType: "PAKKA",
       transportName: orderData.transportName || null,
       transportContact: orderData.transportContact || null,
       lrNumber: orderData.lrNumber || null,
@@ -387,38 +359,7 @@ export const SupplierPage = () => {
 
         <PayableSummaryCards suppliers={displaySuppliers} vouchers={vouchers} />
 
-        <Tabs.Root
-          defaultValue="pakka"
-          onValueChange={(e) => setActiveTab(e.value)}
-        >
-          {isSuperAdmin && (
-            <Tabs.List
-              bg="bg.muted"
-              p={1}
-              borderRadius="lg"
-              width="300px"
-              mb={6}
-            >
-              <Tabs.Trigger
-                value="pakka"
-                flex={1}
-                borderRadius="md"
-                fontWeight="bold"
-              >
-                Online Portal
-              </Tabs.Trigger>
-              <Tabs.Trigger
-                value="kaccha"
-                flex={1}
-                borderRadius="md"
-                fontWeight="bold"
-              >
-                Portal
-              </Tabs.Trigger>
-              <Tabs.Indicator />
-            </Tabs.List>
-          )}
-
+        <Stack gap={6}>
           <HStack gap="4" width="full">
             <Box flex="1">
               <SearchBar
@@ -437,22 +378,20 @@ export const SupplierPage = () => {
             </Button>
           </HStack>
 
-          <Tabs.Content value={activeTab}>
-            {isLoading ? (
-              <Center p={10}>
-                <CustomSpinner message="Fetching suppliers..." />
-              </Center>
-            ) : (
-              <SupplierTable
-                suppliers={displaySuppliers}
-                onView={(s) => handleSupplierAction("view", s)}
-                onEdit={(s) => handleSupplierAction("edit", s)}
-                onHistory={handleHistoryAction}
-                onDelete={handleDeleteRequest}
-              />
-            )}
-          </Tabs.Content>
-        </Tabs.Root>
+          {isLoading ? (
+            <Center p={10}>
+              <CustomSpinner message="Fetching suppliers..." />
+            </Center>
+          ) : (
+            <SupplierTable
+              suppliers={displaySuppliers}
+              onView={(s) => handleSupplierAction("view", s)}
+              onEdit={(s) => handleSupplierAction("edit", s)}
+              onHistory={handleHistoryAction}
+              onDelete={handleDeleteRequest}
+            />
+          )}
+        </Stack>
       </Stack>
 
       <SupplierModal

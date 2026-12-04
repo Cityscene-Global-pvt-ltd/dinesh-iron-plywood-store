@@ -50,7 +50,7 @@ const Sales = () => {
   const [deleteSale, { isLoading: isDeleting }] = useDeleteSaleMutation();
   const [createReturn, { isLoading: isCreatingReturn }] = useAddReturnMutation();
 
-  const [activeTab, setActiveTab] = useState<string>("pakka");
+  const [activeTab, setActiveTab] = useState<string>("sales");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedSale, setSelectedSale] = useState<Sale | undefined>();
   const [modalMode, setModalMode] = useState<ModalMode>("add");
@@ -90,24 +90,11 @@ const Sales = () => {
     });
   }, [allSales]);
 
-  const activeTabSales = useMemo(() => {
-    return sortedAllSales.filter((s) => {
-      if (activeTab === "all") return true;
-      return s.saleType === activeTab.toUpperCase();
-    });
-  }, [sortedAllSales, activeTab]);
-
   const latestBillNo =
-    activeTabSales.length > 0 ? activeTabSales[0].invoiceNumber : undefined;
+    sortedAllSales.length > 0 ? sortedAllSales[0].invoiceNumber : undefined;
 
   const filteredSales = useMemo(() => {
     return sortedAllSales.filter((s: Sale) => {
-      const matchesTab = isSuperAdmin
-        ? activeTab === "all"
-          ? true
-          : s.saleType === activeTab.toUpperCase()
-        : true;
-
       const matchesSearch =
         s.invoiceNumber?.toLowerCase().includes(searchQuery.toLowerCase()) ||
         s.customerName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -147,21 +134,13 @@ const Sales = () => {
         matchesDate = sDate >= start.getTime() && sDate <= end.getTime();
       }
 
-      return matchesTab && matchesSearch && matchesTime && matchesDate;
+      return matchesSearch && matchesTime && matchesDate;
     });
-  }, [sortedAllSales, activeTab, searchQuery, timeFilter, appliedDates]);
+  }, [sortedAllSales, searchQuery, timeFilter, appliedDates]);
 
-  const filteredProducts = useMemo(() => {
-    return allProducts.filter((p: any) =>
-      isSuperAdmin ? p.inventoryType === activeTab.toUpperCase() : true,
-    );
-  }, [allProducts, activeTab]);
+  const filteredProducts = allProducts;
 
-  const filteredReturns = useMemo(() => {
-    return allReturns.filter(
-      (r: any) => r.saleType === activeTab.toUpperCase(),
-    );
-  }, [allReturns, activeTab]);
+  const filteredReturns = allReturns;
 
   const currentReturn = useMemo(() => {
     if (!selectedSale) return [];
@@ -222,7 +201,7 @@ const Sales = () => {
       } else {
         const payload = {
           ...data,
-          saleType: activeTab.toUpperCase(),
+          saleType: "PAKKA",
           invoiceNumber: data?.billNo,
         };
         await createSale(payload).unwrap();
@@ -411,14 +390,8 @@ const Sales = () => {
         }}
       >
         {isSuperAdmin && (
-          <Tabs.List bg="bg.muted" p="1" borderRadius="lg" width="full" maxW="500px" mb="4">
-            <Tabs.Trigger value="pakka" flex="1">
-              Online Portal
-            </Tabs.Trigger>
-            <Tabs.Trigger value="kaccha" flex="1">
-              Portal
-            </Tabs.Trigger>{" "}
-            <Tabs.Trigger value="all" flex="1">
+          <Tabs.List bg="bg.muted" p="1" borderRadius="lg" width="full" maxW="300px" mb="4">
+            <Tabs.Trigger value="sales" flex="1">
               All Sales
             </Tabs.Trigger>
             <Tabs.Trigger value="anomalies" flex="1">
@@ -445,43 +418,16 @@ const Sales = () => {
           </Button>
         </HStack>
 
-        <Tabs.Content value="pakka">
+        <Tabs.Content value="sales">
           <SalesTable
             loading={isLoading}
             sales={filteredSales}
             onView={handleView}
             onDelete={handleDeleteTrigger}
             onReturn={handleReturn}
-            activeTab={activeTab}
             onEdit={handleEdit}
           />
         </Tabs.Content>
-
-        <Tabs.Content value="kaccha">
-          <SalesTable
-            loading={isLoading}
-            sales={filteredSales}
-            onView={handleView}
-            onDelete={handleDeleteTrigger}
-            onReturn={handleReturn}
-            activeTab={activeTab}
-            onEdit={handleEdit}
-          />
-        </Tabs.Content>
-
-        {activeTab === "all" && (
-          <Tabs.Content value="all">
-            <SalesTable
-              loading={isLoading}
-              sales={filteredSales}
-              onView={handleView}
-              onDelete={handleDeleteTrigger}
-              onReturn={handleReturn}
-              activeTab={activeTab}
-              onEdit={handleEdit}
-            />
-          </Tabs.Content>
-        )}
 
         {isSuperAdmin && activeTab === "anomalies" && (
           <Tabs.Content value="anomalies">

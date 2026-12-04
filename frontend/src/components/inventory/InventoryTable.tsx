@@ -10,7 +10,6 @@ const InventoryTable = ({
   onView,
   onEdit,
   onDelete,
-  activeTab,
 }: InventoryTableProps) => {
   const { isSuperAdmin, isAdmin, user } = useAuth();
   const { minThreshold: globalMinThreshold } = useSystemSettings();
@@ -18,9 +17,6 @@ const InventoryTable = ({
   const columns = [
     { label: "S.No", align: "start" as const },
     { label: "Name", align: "start" as const },
-    ...(isSuperAdmin && activeTab === "all"
-      ? [{ label: "Type", align: "start" as const }]
-      : []),
     { label: "HSN", align: "start" as const },
     { label: "Stock", align: "start" as const },
     { label: "Price", align: "start" as const },
@@ -71,11 +67,6 @@ const InventoryTable = ({
                   )}
                 </HStack>
               </Table.Cell>
-              {isSuperAdmin && activeTab === "all" && (
-                <Table.Cell py={4} fontWeight="bold">
-                  {product.inventoryType}
-                </Table.Cell>
-              )}
               <Table.Cell py={4} px={4}>
                 {product.hsn}
               </Table.Cell>

@@ -25,7 +25,6 @@ export const excelTemplate = [
     name: "Sample Product",
     category: "General",
     type: "Trading",
-    inventory_type: "PAKKA",
     unit: "PCS",
     alt_unit: "BOX",
     alt_unit_conversion: 12,

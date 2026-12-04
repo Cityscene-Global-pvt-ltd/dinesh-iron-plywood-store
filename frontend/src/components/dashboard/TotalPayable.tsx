@@ -180,7 +180,7 @@ const TotalPayable = () => {
                     onClick={(e) => {
                       e.stopPropagation();
                       navigate(
-                        `/suppliers?openHistory=${item.supplierId}&tab=${isSuperAdmin ? "all" : "pakka"}`,
+                        `/suppliers?openHistory=${item.supplierId}`,
                       );
                     }}
                   >

@@ -28,7 +28,7 @@ export const createNewProduct = async (data, creator, user) => {
     name: data.name.toLowerCase().trim(),
     category: data.category || null,
     type: data.type || null,
-    inventoryType: data.inventoryType,
+    inventoryType: data.inventoryType || "PAKKA",
     size: data.size || null,
     color: data.color || null,
     unit: data.unit || null,
@@ -83,7 +83,7 @@ export const modifyProduct = async (id, data, user) => {
     name: data.name.toLowerCase().trim(),
     category: data.category || null,
     type: data.type || null,
-    inventoryType: data.inventoryType,
+    inventoryType: data.inventoryType || "PAKKA",
     size: data.size || null,
     color: data.color || null,
     unit: data.unit || null,
@@ -203,7 +203,19 @@ const parseNum = (val, fallback = 0) => {
   return Number.isFinite(num) ? num : fallback;
 };
 
-export const bulkImportInventory = async (file, user, defaultInventoryType = "PAKKA") => {
+const parseRelation = (val) => {
+  if (val === null || val === undefined || val === "") return null;
+  const direct = parseNum(val, null);
+  if (direct !== null) return direct > 0 ? direct : null;
+  const match = String(val).match(/[=:]\s*([0-9]+(?:\.[0-9]+)?)/);
+  if (match) {
+    const parsed = Number(match[1]);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }
+  return null;
+};
+
+export const bulkImportInventory = async (file, user) => {
   if (!file || !file.buffer) {
     throw new Error("FILE_NOT_FOUND");
   }
@@ -218,21 +230,32 @@ export const bulkImportInventory = async (file, user, defaultInventoryType = "PA
     const sheetName = workbook.SheetNames[0];
     const sheet = workbook.Sheets[sheetName];
     const rows2D = xlsx.utils.sheet_to_json(sheet, { header: 1, defval: "" });
-    const headerAliases = new Set([
+    const primaryNameAliases = new Set([
       "name",
       "productname",
       "itemname",
       "particulars",
-      "description",
       "item",
       "product",
+      "itemdescription",
     ]);
     let headerRowIdx = 0;
+    let foundPrimaryHeader = false;
     for (let i = 0; i < Math.min(rows2D.length, 15); i++) {
       const cells = (rows2D[i] || []).map(normalizeHeaderKey);
-      if (cells.some((c) => headerAliases.has(c))) {
+      if (cells.some((c) => primaryNameAliases.has(c))) {
         headerRowIdx = i;
+        foundPrimaryHeader = true;
         break;
+      }
+    }
+    if (!foundPrimaryHeader) {
+      for (let i = 0; i < Math.min(rows2D.length, 15); i++) {
+        const cells = (rows2D[i] || []).map(normalizeHeaderKey);
+        if (cells.includes("description")) {
+          headerRowIdx = i;
+          break;
+        }
       }
     }
     rawData = xlsx.utils.sheet_to_json(sheet, { range: headerRowIdx, defval: "" });
@@ -244,9 +267,18 @@ export const bulkImportInventory = async (file, user, defaultInventoryType = "PA
     throw new Error("EMPTY_FILE");
   }
 
-  const fallbackPortal = ["PAKKA", "KACCHA"].includes(String(defaultInventoryType).toUpperCase())
-    ? String(defaultInventoryType).toUpperCase()
-    : "PAKKA";
+  const explicitNameHeaders = new Set([
+    "name",
+    "productname",
+    "itemname",
+    "particulars",
+    "product",
+    "item",
+    "itemdescription",
+  ]);
+  const hasExplicitNameCol = Object.keys(rawData[0] || {}).some((k) =>
+    explicitNameHeaders.has(normalizeHeaderKey(k)),
+  );
 
   const formattedRows = [];
   for (const row of rawData) {
@@ -266,16 +298,46 @@ export const bulkImportInventory = async (file, user, defaultInventoryType = "PA
     };
 
     const name = String(
-      getAny("Name", "Product Name", "Item Name", "Particulars", "Description", "Product", "Item", "Item Description"),
-    ).trim();
+      hasExplicitNameCol
+        ? getAny("Name", "Product Name", "Item Name", "Particulars", "Product", "Item", "Item Description")
+        : getAny("Name", "Product Name", "Item Name", "Particulars", "Description", "Product", "Item", "Item Description"),
+    )
+      .trim()
+      .slice(0, 255);
     if (!name) continue;
 
-    const hsn = String(getAny("HSN", "HSN Code", "HSN/SAC", "Code")).trim().toUpperCase();
+    const hsn = String(getAny("HSN", "HSN Code", "HSN/SAC", "Code"))
+      .trim()
+      .toUpperCase()
+      .slice(0, 20);
     const stock = parseNum(
-      getAny("Stock", "Available Stock", "Qty", "Quantity", "Opening Stock", "Closing Stock", "Current Stock", "Bal Qty"),
+      getAny(
+        "Stock",
+        "Available Stock",
+        "Stock Qty",
+        "Stock Quantity",
+        "Available Qty",
+        "Qty",
+        "Quantity",
+        "Opening Stock",
+        "Closing Stock",
+        "Current Stock",
+        "Bal Qty",
+      ),
       0,
     );
-    const minThresholdRaw = getAny("min_stock_threshold", "low_stock_threshold", "Min Stock Threshold", "Low Stock Alert", "Low Stock Threshold", "Min Stock");
+    const minThresholdRaw = getAny(
+      "min_stock_threshold",
+      "low_stock_threshold",
+      "Min Stock Threshold",
+      "Low Stock Alert",
+      "Low Stock Threshold",
+      "Min Stock",
+      "Thrushold Limit",
+      "Threshold Limit",
+      "Threshold",
+      "Thrushold",
+    );
     const minThreshold = minThresholdRaw !== "" ? Math.max(0, Math.round(parseNum(minThresholdRaw, 0))) : null;
     const buyPrice = Math.max(
       0,
@@ -287,23 +349,22 @@ export const bulkImportInventory = async (file, user, defaultInventoryType = "PA
     );
     const conversionRateRaw = parseNum(getAny("conversion_rate", "Conversion Rate", "Conv Rate", "Conv"), 1);
     const conversionRate = conversionRateRaw > 0 ? conversionRateRaw : 1;
-    const altUnit = String(getAny("alt_unit", "Alt Unit", "Alternate Unit", "Secondary Unit")).trim() || null;
-    const altUnitConvRaw = getAny("alt_unit_conversion", "Alt Unit Conversion", "Alt Conversion");
-    const altUnitConversion = altUnitConvRaw !== "" ? parseNum(altUnitConvRaw, null) : null;
+    const altUnit = String(getAny("alt_unit", "Alt Unit", "Alternate Unit", "Secondary Unit")).trim().slice(0, 50) || null;
+    const altUnitConvRaw = getAny("alt_unit_conversion", "Alt Unit Conversion", "Alt Conversion", "Relation", "Alt Unit Relation");
+    const altUnitConversion = parseRelation(altUnitConvRaw);
 
-    const invTypeRaw = String(getAny("inventory_type", "Inventory Type", "Portal")).trim().toUpperCase();
-    const inventoryType = ["PAKKA", "KACCHA"].includes(invTypeRaw) ? invTypeRaw : fallbackPortal;
+    const inventoryType = "PAKKA";
 
     formattedRows.push([
       uuidv4(),
       hsn,
       name.toLowerCase(),
-      String(getAny("Category", "Cat", "Group")).trim() || null,
-      String(getAny("Type", "Product Type", "Sub Category")).trim() || null,
+      String(getAny("Category", "Cat", "Group", "Company", "Brand")).trim().slice(0, 50) || null,
+      String(getAny("Type", "Product Type", "Sub Category", "Model")).trim().slice(0, 100) || null,
       inventoryType,
-      String(getAny("Unit", "UOM", "Base Unit", "Primary Unit")).trim() || "PCS",
-      String(getAny("Size", "Dimension")).trim() || null,
-      String(getAny("Color", "Colour", "Shade")).trim() || null,
+      String(getAny("Unit", "UOM", "Base Unit", "Primary Unit")).trim().slice(0, 50) || "PCS",
+      String(getAny("Size", "Dimension")).trim().slice(0, 50) || null,
+      String(getAny("Color", "Colour", "Shade")).trim().slice(0, 50) || null,
       stock,
       minThreshold,
       buyPrice,

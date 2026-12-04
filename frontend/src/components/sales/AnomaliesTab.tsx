@@ -81,7 +81,7 @@ export const AnomaliesTab = () => {
             <Badge colorPalette="red">{sale.anomalyType === "NULL_CUSTOMER_ID" ? "No Customer ID" : "Orphaned Sale"}</Badge>
           </HStack>
           <Text fontSize="sm" color="gray.600" mb={4}>
-            <strong>Logged Info:</strong> Name: {sale.customerName || "N/A"} | Mobile: {sale.customerMobile || "N/A"} | Date: {new Date(sale.saleDate).toLocaleDateString()} | Type: {sale.saleType === "PAKKA" ? "Online Portal" : sale.saleType === "KACCHA" ? "Portal" : sale.saleType}
+            <strong>Logged Info:</strong> Name: {sale.customerName || "N/A"} | Mobile: {sale.customerMobile || "N/A"} | Date: {new Date(sale.saleDate).toLocaleDateString()}
           </Text>
           
           <Stack gap={3}>

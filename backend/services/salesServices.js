@@ -439,7 +439,7 @@ export const processNewReturn = async (data, creator, user) => {
     vehicle_no: data.vehicle_no,
     return_date: data.return_date,
     remarks: data.remarks || null,
-    sale_type: data.sale_type,
+    sale_type: data.sale_type || "PAKKA",
     gst_type: data.gst_type,
     subtotal: data.subtotal,
     total_gst_amount: data.total_gst_amount,

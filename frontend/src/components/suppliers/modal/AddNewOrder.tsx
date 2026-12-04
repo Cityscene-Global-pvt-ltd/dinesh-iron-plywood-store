@@ -21,7 +21,7 @@ import {
   SelectItem,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { CustomDialog } from "@/components/ui/CustomDialog";
 import { MdDelete } from "react-icons/md";
 import { getISTDateString } from "@/utils/dateUtils";
@@ -117,6 +117,23 @@ export const AddNewOrder = ({
   const [activeSuggestionId, setActiveSuggestionId] = useState<string | null>(
     null,
   );
+  const [dropdownPos, setDropdownPos] = useState<{
+    top: number;
+    left: number;
+    width: number;
+  } | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const updateDropdownPosition = (inputEl: HTMLElement | null) => {
+    if (!inputEl || !containerRef.current) return;
+    const inputRect = inputEl.getBoundingClientRect();
+    const containerRect = containerRef.current.getBoundingClientRect();
+    setDropdownPos({
+      top: inputRect.bottom - containerRect.top + 4,
+      left: inputRect.left - containerRect.left,
+      width: Math.max(inputRect.width, 320),
+    });
+  };
 
   const autoPONumber = useMemo(() => `PO-${Date.now()}`, [isOpen]);
   const isReadOnly = currentMode === "view";
@@ -426,7 +443,7 @@ export const AddNewOrder = ({
       size="90%"
       onConfirm={isReadOnly ? undefined : handleConfirm}
     >
-      <Stack gap={6} py={2}>
+      <Stack gap={6} py={2} position="relative" ref={containerRef}>
         <Box
           p={4}
           bg="gray.50"
@@ -826,7 +843,6 @@ export const AddNewOrder = ({
               <Table.Cell
                 position="relative"
                 minW="250px"
-                style={{ zIndex: activeSuggestionId === item.id ? 999 : 1 }}
               >
                 <Input
                   size="sm"
@@ -842,17 +858,20 @@ export const AddNewOrder = ({
                       showSuggestions: val.length > 0,
                     });
                     setActiveSuggestionId(item.id);
+                    updateDropdownPosition(e.currentTarget);
                   }}
-                  onFocus={() => {
+                  onFocus={(e) => {
                     if (isReadOnly) return;
                     if (item.name?.length > 0)
                       updateItem(item.id, { showSuggestions: true });
                     setActiveSuggestionId(item.id);
+                    updateDropdownPosition(e.currentTarget);
                   }}
                   onBlur={() => {
                     setTimeout(() => {
                       updateItem(item.id, { showSuggestions: false });
                       setActiveSuggestionId(null);
+                      setDropdownPos(null);
                     }, 250);
                   }}
                   readOnly={isReadOnly}
@@ -880,62 +899,6 @@ export const AddNewOrder = ({
                       }
                     />
                   </HStack>
-                )}
-                {item.showSuggestions && (
-                  <Box
-                    position="absolute"
-                    top="100%"
-                    left="0"
-                    right="0"
-                    bg="white"
-                    boxShadow="xl"
-                    zIndex={10000}
-                    borderRadius="md"
-                    border="1px solid"
-                    borderColor="gray.300"
-                  >
-                    {products
-                      .filter((p) =>
-                        p.name
-                          .toLowerCase()
-                          .includes((item.name || "").toLowerCase()),
-                      )
-                      .map((p) => (
-                        <Box
-                          key={p.id}
-                          p={2}
-                          cursor="pointer"
-                          borderBottom="1px solid"
-                          borderColor="gray.100"
-                          _hover={{ bg: "blue.50" }}
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            updateItem(item.id, {
-                              name: p.name,
-                              productId: p.id,
-                              hsn: p.hsn,
-                              basePrice: p.buyingPrice || 0,
-                              conversionRate: p.conversionRate || 1,
-                              unit: p.unit || "unit",
-                              showSuggestions: false,
-                            });
-                            setActiveSuggestionId(null);
-                          }}
-                        >
-                          <Flex justify="space-between">
-                            <Text fontSize="sm" fontWeight="bold" textTransform="uppercase" whiteSpace="normal" wordBreak="break-word">
-                              {p.name}
-                              {p.size ? ` (${p.size})` : ""}
-                              {p.unit ? ` (${p.unit})` : ""}
-                              {p.color ? ` (${p.color})` : ""}
-                            </Text>
-                            <Text fontSize="xs" color="blue.600">
-                              Stock: {p.availableStock || 0}
-                            </Text>
-                          </Flex>
-                        </Box>
-                      ))}
-                  </Box>
                 )}
               </Table.Cell>
               <Table.Cell>
@@ -1164,6 +1127,79 @@ export const AddNewOrder = ({
             </VStack>
           </Box>
         </Flex>
+
+        {(() => {
+          const activeItem = selectedItems.find(
+            (it) => it.id === activeSuggestionId && it.showSuggestions,
+          );
+          if (!activeItem || !dropdownPos) return null;
+          const matchingProducts = products.filter((p) =>
+            p.name
+              .toLowerCase()
+              .includes((activeItem.name || "").toLowerCase()),
+          );
+          if (matchingProducts.length === 0) return null;
+
+          return (
+            <Box
+              position="absolute"
+              top={`${dropdownPos.top}px`}
+              left={`${dropdownPos.left}px`}
+              w={`${dropdownPos.width}px`}
+              maxH="240px"
+              overflowY="auto"
+              bg="white"
+              boxShadow="xl"
+              zIndex={10000}
+              borderRadius="md"
+              border="1px solid"
+              borderColor="gray.300"
+            >
+              {matchingProducts.map((p) => (
+                <Box
+                  key={p.id}
+                  p={2}
+                  cursor="pointer"
+                  borderBottom="1px solid"
+                  borderColor="gray.100"
+                  _hover={{ bg: "blue.50" }}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    updateItem(activeItem.id, {
+                      name: p.name,
+                      productId: p.id,
+                      hsn: p.hsn,
+                      basePrice: p.buyingPrice || 0,
+                      conversionRate: p.conversionRate || 1,
+                      unit: p.unit || "unit",
+                      showSuggestions: false,
+                    });
+                    setActiveSuggestionId(null);
+                    setDropdownPos(null);
+                  }}
+                >
+                  <Flex justify="space-between" gap={2}>
+                    <Text
+                      fontSize="sm"
+                      fontWeight="bold"
+                      textTransform="uppercase"
+                      whiteSpace="normal"
+                      wordBreak="break-word"
+                    >
+                      {p.name}
+                      {p.size ? ` (${p.size})` : ""}
+                      {p.unit ? ` (${p.unit})` : ""}
+                      {p.color ? ` (${p.color})` : ""}
+                    </Text>
+                    <Text fontSize="xs" color="blue.600" flexShrink={0}>
+                      Stock: {p.availableStock || 0}
+                    </Text>
+                  </Flex>
+                </Box>
+              ))}
+            </Box>
+          );
+        })()}
       </Stack>
     </CustomDialog>
   );

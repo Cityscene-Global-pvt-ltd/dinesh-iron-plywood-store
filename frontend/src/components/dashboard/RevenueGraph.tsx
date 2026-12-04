@@ -3,7 +3,6 @@ import {
   Box,
   Text,
   HStack,
-  Tabs,
   VStack,
   createListCollection,
   useToken,
@@ -29,16 +28,11 @@ import {
   useGetExpensesQuery,
   useGetReturnsQuery,
 } from "@/store/apiSlice";
-import { useAuth } from "@/hooks/useAuth";
 import { getSafeDate, getISTDateString } from "@/utils/dateUtils";
 import { CustomSpinner } from "../ui/CustomSpinner";
 
 const RevenueGraph = () => {
-  const { isSuperAdmin } = useAuth();
   const [brand600, brand500] = useToken("colors", ["brand.600", "brand.500"]);
-  const [billType, setBillType] = useState<string>(
-    isSuperAdmin ? "all" : "pakka",
-  );
   const [timeRange, setTimeRange] = useState<string>("monthly");
 
   const { data: sales, isLoading: salesLoading } = useGetSalesQuery();
@@ -76,60 +70,16 @@ const RevenueGraph = () => {
         e.status === "APPROVED" ? sum + Number(e.amount || 0) : sum,
       0,
     );
-    const pakkaB = sData
-      .filter((s: any) =>
-        isSuperAdmin ? s.saleType?.toLowerCase() === "pakka" : true,
-      )
-      .reduce((sum: number, s: any) => sum + Number(s.totalAmount), 0);
-    const kacchaB = sData
-      .filter((s: any) => s.saleType?.toLowerCase() === "kaccha")
-      .reduce((sum: number, s: any) => sum + Number(s.totalAmount), 0);
-
-    const totalS = pakkaB + kacchaB;
-
-    const pakkaR = rData
-      .filter((r: any) =>
-        isSuperAdmin ? r.saleType?.toLowerCase() === "pakka" : true,
-      )
-      .reduce((sum: number, r: any) => sum + Number(r.totalAmount || 0), 0);
-
-    const kacchaR = rData
-      .filter((r: any) => r.saleType?.toLowerCase() === "kaccha")
-      .reduce((sum: number, r: any) => sum + Number(r.totalAmount || 0), 0);
-
-    const totalR = pakkaR + kacchaR;
-
-    let finalRevenue = 0;
-    let saleAmount = 0;
-    let returnAmount = 0;
-    let expenseAmount = 0;
-
-    if (!isSuperAdmin) {
-      saleAmount = pakkaB;
-      returnAmount = pakkaR;
-      expenseAmount = totalE;
-      finalRevenue = saleAmount - returnAmount - expenseAmount;
-    } else {
-      if (billType === "all") {
-        saleAmount = totalS;
-        returnAmount = totalR;
-        expenseAmount = totalE;
-        finalRevenue = saleAmount - returnAmount - expenseAmount;
-      } else {
-        const currentCategorySale = billType === "pakka" ? pakkaB : kacchaB;
-        const currentCategoryReturn = billType === "pakka" ? pakkaR : kacchaR;
-        saleAmount = currentCategorySale;
-        if (totalS > 0) {
-          const ratio = currentCategorySale / totalS;
-          expenseAmount = totalE * ratio;
-          finalRevenue =
-            currentCategorySale - currentCategoryReturn - expenseAmount;
-        } else {
-          expenseAmount = totalE;
-          finalRevenue = -totalE;
-        }
-      }
-    }
+    const saleAmount = sData.reduce(
+      (sum: number, s: any) => sum + Number(s.totalAmount),
+      0,
+    );
+    const returnAmount = rData.reduce(
+      (sum: number, r: any) => sum + Number(r.totalAmount || 0),
+      0,
+    );
+    const expenseAmount = totalE;
+    const finalRevenue = saleAmount - returnAmount - expenseAmount;
 
     return {
       label,
@@ -226,11 +176,10 @@ const RevenueGraph = () => {
   }, [
     sales,
     expenses,
+    returns,
     timeRange,
     currentYear,
     currentMonthIdx,
-    billType,
-    isSuperAdmin,
   ]);
 
   const totalVal = useMemo(
@@ -284,27 +233,6 @@ const RevenueGraph = () => {
             </SelectContent>
           </SelectRoot>
         </HStack>
-
-        {isSuperAdmin && (
-          <Tabs.Root
-            value={billType}
-            onValueChange={(e) => setBillType(e.value)}
-            variant="subtle"
-            size="sm"
-          >
-            <Tabs.List gap={4}>
-              <Tabs.Trigger value="all" fontWeight="bold">
-                Total
-              </Tabs.Trigger>
-              <Tabs.Trigger value="pakka" fontWeight="bold">
-                Online Portal
-              </Tabs.Trigger>
-              <Tabs.Trigger value="kaccha" fontWeight="bold">
-                Portal
-              </Tabs.Trigger>
-            </Tabs.List>
-          </Tabs.Root>
-        )}
 
         <Box h="300px" w="100%">
           <ResponsiveContainer width="100%" height="100%">

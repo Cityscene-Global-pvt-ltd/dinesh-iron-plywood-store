@@ -3,7 +3,6 @@ import {
   HStack,
   Heading,
   Button,
-  Tabs,
   Flex,
   Icon,
   Badge,
@@ -59,7 +58,6 @@ const Inventory = () => {
   const [updateProduct] = useUpdateProductMutation();
   const [deleteProduct, { isLoading: isDeleting }] = useDeleteProductMutation();
 
-  const [activeTab, setActiveTab] = useState<string>("pakka");
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<ModalMode>("add");
   const [selectedProduct, setSelectedProduct] = useState<Product | undefined>(
@@ -73,12 +71,8 @@ const Inventory = () => {
 
   useEffect(() => {
     const viewItemId = searchParams.get("viewItem");
-    const tabParam = searchParams.get("tab");
 
     if (viewItemId && allProducts.length > 0) {
-      if (tabParam) {
-        setActiveTab(tabParam);
-      }
       const exists = allProducts.find((i: any) => i.id === viewItemId);
 
       if (exists) {
@@ -88,6 +82,7 @@ const Inventory = () => {
 
         const newParams = new URLSearchParams(searchParams);
         newParams.delete("viewItem");
+        newParams.delete("tab");
         setSearchParams(newParams, { replace: true });
       }
     }
@@ -124,11 +119,6 @@ const Inventory = () => {
   }, []);
 
   const displayProducts = allProducts.filter((p: Product) => {
-    const matchesTab = isSuperAdmin
-      ? activeTab === "all"
-        ? true
-        : p.inventoryType === activeTab.toUpperCase()
-      : true;
     const matchesSearch =
       p.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
       p.hsn?.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -157,7 +147,7 @@ const Inventory = () => {
       matchesStock = stock <= threshold;
     }
 
-    return matchesTab && matchesSearch && matchesUnit && matchesStock;
+    return matchesSearch && matchesUnit && matchesStock;
   });
 
   const handleAdd = () => {
@@ -194,7 +184,7 @@ const Inventory = () => {
   };
   const handleSubmit = async (data: Product) => {
     try {
-      const payload = { ...data, inventoryType: activeTab.toUpperCase() };
+      const payload = { ...data, inventoryType: "PAKKA" };
       if (selectedProduct) {
         await updateProduct({ id: selectedProduct.id, ...payload }).unwrap();
         toast.success("product updated!");
@@ -227,9 +217,7 @@ const Inventory = () => {
 
     const formData = new FormData();
     formData.append("file", file);
-    if (activeTab !== "all") {
-      formData.append("inventoryType", activeTab.toUpperCase());
-    }
+    formData.append("inventoryType", "PAKKA");
 
     try {
       const res = await uploadInventory(formData).unwrap();
@@ -302,25 +290,7 @@ const Inventory = () => {
 
       {isSuperAdmin && <InventorySummaryCard inventory={displayProducts} />}
 
-      <Tabs.Root
-        lazyMount
-        value={activeTab}
-        onValueChange={(e) => setActiveTab(e.value)}
-      >
-        {isSuperAdmin && (
-          <Tabs.List bg="bg.muted" p="1" borderRadius="lg" mb={6} width="400px">
-            <Tabs.Trigger value="pakka" flex="1">
-              Online Portal
-            </Tabs.Trigger>
-            <Tabs.Trigger value="kaccha" flex="1">
-              Portal
-            </Tabs.Trigger>
-            <Tabs.Trigger value="all" flex="1">
-              ALL
-            </Tabs.Trigger>
-            <Tabs.Indicator />
-          </Tabs.List>
-        )}
+      <Box>
         <HStack gap="4" width="full" mb={4} wrap="wrap">
           <Box flex="1" minW="220px">
             <SearchBar
@@ -412,36 +382,13 @@ const Inventory = () => {
           </HStack>
         </HStack>
 
-        <Tabs.Content value="pakka">
-          <InventoryTable
-            products={displayProducts}
-            onView={handleView}
-            onEdit={handleEdit}
-            onDelete={handleDeleteTrigger}
-            activeTab={activeTab}
-          />
-        </Tabs.Content>
-
-        <Tabs.Content value="kaccha">
-          <InventoryTable
-            products={displayProducts}
-            onView={handleView}
-            onEdit={handleEdit}
-            onDelete={handleDeleteTrigger}
-            activeTab={activeTab}
-          />
-        </Tabs.Content>
-
-        <Tabs.Content value="all">
-          <InventoryTable
-            products={displayProducts}
-            onView={handleView}
-            onEdit={handleEdit}
-            onDelete={handleDeleteTrigger}
-            activeTab={activeTab}
-          />
-        </Tabs.Content>
-      </Tabs.Root>
+        <InventoryTable
+          products={displayProducts}
+          onView={handleView}
+          onEdit={handleEdit}
+          onDelete={handleDeleteTrigger}
+        />
+      </Box>
 
       <InventoryModal
         isOpen={modalOpen}

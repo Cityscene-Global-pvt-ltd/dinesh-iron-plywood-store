@@ -284,7 +284,7 @@ export const processSupplierBill = async (data, user) => {
 
   const supplier = await repo.getSupplierByIdDB(data.supplierId);
 
-  const inventoryType = supplierOrder.order_type;
+  const inventoryType = supplierOrder.order_type || "PAKKA";
   const billId = uuidv4();
   const creator = user?.id;
 

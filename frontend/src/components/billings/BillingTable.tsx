@@ -9,7 +9,6 @@ import {
 } from "react-icons/md";
 import { Sale } from "@/types/sales";
 import { CustomSpinner } from "../ui/CustomSpinner";
-import { useAuth } from "@/hooks/useAuth";
 import { useMemo } from "react";
 
 interface Props {
@@ -31,9 +30,7 @@ export const BillingTable = ({
   onDownloadPdf,
   onSendEmail,
   loading,
-  activeTab,
 }: Props) => {
-  const { isSuperAdmin } = useAuth();
 
   const sortedBills = useMemo(() => {
     return [...bills].sort((a, b) => {
@@ -63,9 +60,6 @@ export const BillingTable = ({
     { label: "S.No", align: "start" as const },
     { label: "Customer Name", align: "start" as const },
     { label: "Bill No", align: "start" as const },
-    ...(isSuperAdmin && activeTab === "all"
-      ? [{ label: "Type", align: "start" as const }]
-      : []),
     { label: "Total Bill", align: "end" as const },
     { label: "Status & Balance", align: "end" as const },
     { label: "Action", align: "center" as const },
@@ -109,11 +103,6 @@ export const BillingTable = ({
             <Table.Cell py={4} px={4}>
               <Text fontSize="sm">{bill.invoiceNumber}</Text>
             </Table.Cell>
-            {isSuperAdmin && activeTab === "all" && (
-              <Table.Cell py={4} fontWeight="bold">
-                {bill.saleType}
-              </Table.Cell>
-            )}
 
             <Table.Cell py={4} px={4} textAlign="right">
               <Text fontWeight="medium">
