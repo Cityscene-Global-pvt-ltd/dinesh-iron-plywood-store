@@ -6,6 +6,7 @@ import {
   removeRelatedNotifications,
 } from "../services/notificationServices.js";
 import { emitGlobalUpdate } from "../socket.js";
+import { parseNum, parseUploadedSpreadsheet } from "../utils/spreadsheetImport.js";
 
 export const getFormattedReferences = async () => {
   const references = await repo.fetchAllReferencesDB();
@@ -149,15 +150,17 @@ export const redeemPoints = async (referenceId, data, user) => {
     points,
     amount,
     paymentMode: data.paymentMode || "CASH",
+    bankName: data.bankName || null,
     referenceNo: data.referenceNo || null,
     notes: data.notes || null,
     redemptionDate: data.redemptionDate || new Date().toISOString().split("T")[0],
     createdBy: user?.name || user?.id || "Admin",
+    userId: user?.id || user?.userId || "SYSTEM",
   };
 
   const result = await repo.redeemReferencePointsTx(redemptionPayload);
 
-  emitGlobalUpdate(["References"]);
+  emitGlobalUpdate(["References", "Accounting"]);
 
   const targets = [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }];
   if (user?.role !== "SUPER_ADMIN") {
@@ -190,7 +193,7 @@ export const getAllRedemptions = async () => {
 
 export const cancelRedemption = async (redemptionId, user) => {
   const reverted = await repo.deleteRedemptionTx(redemptionId);
-  emitGlobalUpdate(["References"]);
+  emitGlobalUpdate(["References", "Accounting"]);
 
   const targets = [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }];
   if (user?.role !== "SUPER_ADMIN") {
@@ -209,4 +212,126 @@ export const cancelRedemption = async (redemptionId, user) => {
   );
 
   return reverted;
+};
+
+export const bulkImportReferences = async (file, user) => {
+  const { ext, rows } = parseUploadedSpreadsheet(file, [
+    "Name",
+    "Reference Name",
+    "Referrer Name",
+    "Reference Number",
+    "Mobile",
+  ]);
+
+  const existingRows = await repo.getExistingReferenceKeysDB();
+  const seenMobiles = new Set(
+    existingRows.map((r) => String(r.mobile || "").trim()).filter(Boolean),
+  );
+  const seenRefNos = new Set(
+    existingRows
+      .map((r) => String(r.reference_number || "").trim().toUpperCase())
+      .filter(Boolean),
+  );
+
+  const currentYear = new Date().getFullYear();
+  const creatorId = user?.id || user?.userId || null;
+  const now = new Date();
+  const formattedRows = [];
+  let skippedDuplicates = 0;
+  let skippedInvalid = 0;
+
+  for (const { getAny } of rows) {
+    const name = String(
+      getAny("Name", "Reference Name", "Referrer Name", "Full Name"),
+    )
+      .trim()
+      .slice(0, 100);
+    const mobile = String(
+      getAny("Mobile", "Mobile No", "Phone", "Phone No", "Contact", "Contact No"),
+    )
+      .trim()
+      .slice(0, 20);
+
+    if (!name || !mobile) {
+      skippedInvalid++;
+      continue;
+    }
+
+    if (seenMobiles.has(mobile)) {
+      skippedDuplicates++;
+      continue;
+    }
+
+    let refNo = String(
+      getAny("Reference Number", "Reference No", "Ref No", "Ref Number", "Code"),
+    )
+      .trim()
+      .toUpperCase()
+      .slice(0, 50);
+
+    if (refNo && seenRefNos.has(refNo)) {
+      skippedDuplicates++;
+      continue;
+    }
+
+    if (!refNo) {
+      do {
+        const rand = Math.floor(1000 + Math.random() * 9000);
+        refNo = `REF-${currentYear}-${rand}`;
+      } while (seenRefNos.has(refNo));
+    }
+
+    seenMobiles.add(mobile);
+    seenRefNos.add(refNo);
+
+    const email = String(getAny("Email", "Email ID", "Mail")).trim().slice(0, 150) || null;
+    const address = String(getAny("Address", "Location", "City")).trim() || null;
+    const points = Math.max(0, Math.round(parseNum(getAny("Points", "Total Points", "Reward Points"), 0)));
+    const redeemedPoints = Math.max(
+      0,
+      Math.round(parseNum(getAny("Redeemed Points", "Redeemed"), 0)),
+    );
+    const statusRaw = String(getAny("Status")).trim().toLowerCase();
+    const status = statusRaw === "inactive" ? "Inactive" : "Active";
+    const remarks = String(getAny("Remarks", "Notes", "Note")).trim() || null;
+
+    formattedRows.push([
+      uuidv4(),
+      refNo,
+      name,
+      email,
+      mobile,
+      address,
+      points,
+      Math.min(redeemedPoints, points),
+      status,
+      remarks,
+      creatorId,
+      now,
+      now,
+    ]);
+  }
+
+  if (formattedRows.length === 0) {
+    if (skippedDuplicates > 0) {
+      throw new Error("ALL_DUPLICATES");
+    }
+    throw new Error("NO_VALID_ROWS");
+  }
+
+  const affectedRows = await repo.bulkInsertReferencesDB(formattedRows);
+  emitGlobalUpdate(["References"]);
+
+  await processNewNotification(
+    {
+      type: "BULK_IMPORT",
+      title: "Bulk References Import",
+      message: `${user?.name || "Admin"} (${user?.role || "USER"}) imported ${affectedRows} references via ${ext.toUpperCase()} file.`,
+      reference_module: "references",
+      reference_id: "BULK",
+    },
+    [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }],
+  );
+
+  return { affectedRows, skippedDuplicates, skippedInvalid };
 };

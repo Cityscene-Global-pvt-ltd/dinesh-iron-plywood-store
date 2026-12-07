@@ -18,3 +18,14 @@ export const transformCustomerData = (customers: CustomerExportData[]) => {
     Balance: c.balance,
   }));
 };
+
+export const customerTemplate = [
+  {
+    Name: "Sample Customer",
+    Mobile: "9876543210",
+    Email: "customer@example.com",
+    "GST Number": "22AAAAA0000A1Z5",
+    Address: "123 Market Road",
+    "Opening Balance": 0,
+  },
+];

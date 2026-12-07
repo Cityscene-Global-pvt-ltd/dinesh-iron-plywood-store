@@ -13,18 +13,19 @@ export const getAllProducts = async (req, res) => {
 
 export const addProduct = async (req, res) => {
   try {
-    const { hsn, name } = req.body;
+    const { name } = req.body;
+    const hsn = req.body.hsn ?? "";
     const inventoryType = req.body.inventoryType || "PAKKA";
 
-    if (!hsn || !name) {
+    if (!name || !String(name).trim()) {
       return res
         .status(400)
-        .json({ message: "hsn and Name are required" });
+        .json({ message: "Name is required" });
     }
     const user = req.user;
     const creator = user?.id || "";
     const id = await inventoryService.createNewProduct(
-      { ...req.body, inventoryType },
+      { ...req.body, hsn, inventoryType },
       creator,
       user,
     );

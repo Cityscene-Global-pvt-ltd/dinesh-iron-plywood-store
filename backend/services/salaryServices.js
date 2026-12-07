@@ -2,13 +2,17 @@ import { getSalarySummaryDB, getSalaryRecordDB, insertSalaryRecordDB, updateSala
 import { v4 as uuidv4 } from "uuid";
 import db from "../config/db.js";
 import { emitGlobalUpdate } from "../socket.js";
+import {
+  assertBankIfConfigured,
+  upsertAutoBankVoucherTx,
+} from "../utils/bankVoucherSync.js";
 
 export const getSalarySummary = async (month, year) => {
   return await getSalarySummaryDB(month, year);
 };
 
 export const paySalary = async (data, creatorId) => {
-  const { employeeId, month, year, paymentAmount, paymentMethod, paymentRemarks } = data;
+  const { employeeId, month, year, paymentAmount, paymentMethod, bankName, paymentRemarks } = data;
 
   if (paymentAmount <= 0) {
     throw new Error("Payment amount must be greater than zero");
@@ -62,27 +66,52 @@ export const paySalary = async (data, creatorId) => {
     }
 
     // Insert expense voucher
+    await assertBankIfConfigured(
+      connection,
+      paymentMethod || "CASH",
+      bankName,
+      paymentAmount,
+    );
+
     const expenseId = uuidv4();
+    const todayStr = new Date().toISOString().split("T")[0];
+    const finalRemarks = paymentRemarks || `Salary payment for ${month}/${year}`;
     await connection.query(
-      `INSERT INTO expenses (id, employee_id, category, amount, method, remarks, date, expense_type, created_by, created_at, updated_at, status) 
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW(), ?)`,
+      `INSERT INTO expenses (id, employee_id, category, amount, method, bank_name, remarks, date, expense_type, created_by, created_at, updated_at, status) 
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW(), ?)`,
       [
         expenseId,
         employeeId,
         'SALARY',
         paymentAmount,
         paymentMethod || 'CASH',
-        paymentRemarks || `Salary payment for ${month}/${year}`,
-        new Date().toISOString().split('T')[0], // today's date
+        bankName || null,
+        finalRemarks,
+        todayStr,
         'EMPLOYEE',
-        creatorId,
+        creatorId || null,
         'APPROVED'
       ]
     );
 
+    await upsertAutoBankVoucherTx(connection, {
+      sourceModule: "EXPENSE",
+      sourceId: expenseId,
+      bankName,
+      date: todayStr,
+      voucherType: "EXPENSE",
+      transactionSide: "DEBIT",
+      amount: paymentAmount,
+      paymentMode: paymentMethod || "CASH",
+      referenceNo: null,
+      particulars: `Salary Payout - ${summary.employeeName || "Employee"} (${month}/${year})`,
+      narration: finalRemarks,
+      userId: creatorId || "SYSTEM",
+    });
+
     await connection.commit();
 
-    emitGlobalUpdate(["Employees", "Expenses"]);
+    emitGlobalUpdate(["Employees", "Expenses", "Accounting"]);
 
     return { success: true, recordId };
   } catch (error) {

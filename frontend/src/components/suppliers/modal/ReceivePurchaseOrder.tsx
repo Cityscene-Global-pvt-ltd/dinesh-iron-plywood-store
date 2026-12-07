@@ -35,6 +35,8 @@ import {
 } from "@/store/apiSlice";
 import { generateSupplierPDF } from "@/utils/pdfGenerator";
 import { Tooltip } from "@/components/ui/tooltip";
+import { BankAccountSelect, isBankPaymentMode } from "@/components/ui/BankAccountSelect";
+import { useSystemSettings } from "@/hooks/useSystemSettings";
 
 interface Props {
   isOpen: boolean;
@@ -57,6 +59,7 @@ export const ReceivePurchaseOrder = ({
   bill,
   mode: initialMode = "add",
 }: Props) => {
+  const { bankList } = useSystemSettings();
   const [addBillPayment, { isLoading: isSubmittingPayment }] =
     useAddBillPaymentMutation();
   const [deleteBillPayment, { isLoading: isDeletingPayment }] =
@@ -66,6 +69,7 @@ export const ReceivePurchaseOrder = ({
   const [freight, setFreight] = useState<number>(0);
   const [amountPaid, setAmountPaid] = useState<number>(0);
   const [paymentMode, setPaymentMode] = useState<string>("CASH");
+  const [bankName, setBankName] = useState<string>("");
   const [referenceNo, setReferenceNo] = useState<string>(" ");
   const [billNumber, setBillNumber] = useState<string>("");
   const [billDate, setBillDate] = useState<string>(
@@ -78,6 +82,7 @@ export const ReceivePurchaseOrder = ({
   const [paymentForm, setPaymentForm] = useState({
     amount: 0,
     method: "CASH",
+    bankName: "",
     referenceNumber: "",
     paymentDate: getISTDateString(new Date()),
   });
@@ -132,6 +137,7 @@ export const ReceivePurchaseOrder = ({
 
         if (bill.payments && bill.payments.length > 0) {
           setPaymentMode(bill.payments[0].method);
+          setBankName(bill.payments[0].bankName || "");
           setReferenceNo(bill.payments[0].referenceNumber || "");
         }
       } else if (orderData) {
@@ -142,6 +148,8 @@ export const ReceivePurchaseOrder = ({
         setVehicleNumber(orderData.lrNumber || orderData.lr_number || "");
         setFreight(Number(orderData.freightAmount || orderData.freight_amount || 0));
         setAmountPaid(0);
+        setPaymentMode("CASH");
+        setBankName("");
         setReferenceNo("");
         setPaymentMode("CASH");
         setDiscountAmount(0);
@@ -393,6 +401,15 @@ export const ReceivePurchaseOrder = ({
       }
     }
 
+    if (
+      Number(amountPaid) > 0 &&
+      isBankPaymentMode(paymentMode) &&
+      bankList.length > 0 &&
+      !bankName
+    ) {
+      return toast.error("Please select a Bank Account");
+    }
+
     const payload = {
       purchaseOrderId: orderData.id,
       supplierId: supplier?.id,
@@ -430,6 +447,7 @@ export const ReceivePurchaseOrder = ({
       totalAmount: Number(totals.grandTotal),
       amountPaid: Number(amountPaid),
       paymentMode: paymentMode,
+      bankName: isBankPaymentMode(paymentMode) ? bankName || null : null,
       referenceNo: referenceNo,
       receiveDate: new Date().toISOString(),
     };
@@ -450,12 +468,23 @@ export const ReceivePurchaseOrder = ({
       );
     }
 
+    if (
+      isBankPaymentMode(paymentForm.method) &&
+      bankList.length > 0 &&
+      !paymentForm.bankName
+    ) {
+      return toast.error("Please select a Bank Account");
+    }
+
     try {
       const payload = {
         billId: bill.id,
         supplierId: bill.supplierId,
         amount: paymentForm.amount,
         method: paymentForm.method,
+        bankName: isBankPaymentMode(paymentForm.method)
+          ? paymentForm.bankName || null
+          : null,
         paymentDate: paymentForm.paymentDate,
         referenceNumber: paymentForm.referenceNumber,
       };
@@ -468,12 +497,13 @@ export const ReceivePurchaseOrder = ({
       setPaymentForm({
         amount: 0,
         method: "CASH",
+        bankName: "",
         referenceNumber: "",
         paymentDate: getISTDateString(new Date()),
       });
       onClose();
-    } catch (error) {
-      toast.error("Failed to add payment!");
+    } catch (error: any) {
+      toast.error(error?.data?.message || "Failed to add payment!");
     }
   };
 
@@ -1123,9 +1153,13 @@ export const ReceivePurchaseOrder = ({
                       size="sm"
                       collection={paymentMethods}
                       value={[paymentMode]}
-                      onValueChange={(e) =>
-                        e.value[0] && setPaymentMode(e.value[0])
-                      }
+                      onValueChange={(e) => {
+                        if (e.value[0]) {
+                          const nextMode = e.value[0];
+                          setPaymentMode(nextMode);
+                          if (!isBankPaymentMode(nextMode)) setBankName("");
+                        }
+                      }}
                     >
                       <SelectTrigger>
                         <SelectValueText />
@@ -1140,6 +1174,13 @@ export const ReceivePurchaseOrder = ({
                     </SelectRoot>
                   </Field.Root>
                 </Grid>
+                {isBankPaymentMode(paymentMode) && (
+                  <BankAccountSelect
+                    value={bankName}
+                    onChange={setBankName}
+                    required={Number(amountPaid) > 0}
+                  />
+                )}
                 <Field.Root>
                   <Field.Label fontSize="xs">Reference No.</Field.Label>
                   <Input
@@ -1211,13 +1252,18 @@ export const ReceivePurchaseOrder = ({
                           size="sm"
                           collection={paymentMethods}
                           value={[paymentForm.method]}
-                          onValueChange={(e) =>
-                            e.value[0] &&
-                            setPaymentForm({
-                              ...paymentForm,
-                              method: e.value[0],
-                            })
-                          }
+                          onValueChange={(e) => {
+                            if (e.value[0]) {
+                              const nextMethod = e.value[0];
+                              setPaymentForm({
+                                ...paymentForm,
+                                method: nextMethod,
+                                bankName: isBankPaymentMode(nextMethod)
+                                  ? paymentForm.bankName
+                                  : "",
+                              });
+                            }
+                          }}
                         >
                           <SelectTrigger bg="white">
                             <SelectValueText />
@@ -1231,6 +1277,16 @@ export const ReceivePurchaseOrder = ({
                           </SelectContent>
                         </SelectRoot>
                       </Field.Root>
+                      {isBankPaymentMode(paymentForm.method) && (
+                        <Box gridColumn="span 2">
+                          <BankAccountSelect
+                            value={paymentForm.bankName}
+                            onChange={(val) =>
+                              setPaymentForm({ ...paymentForm, bankName: val })
+                            }
+                          />
+                        </Box>
+                      )}
                       <Field.Root>
                         <Field.Label fontSize="xs">Ref No.</Field.Label>
                         <Input
@@ -1301,13 +1357,20 @@ export const ReceivePurchaseOrder = ({
                             {formatDate(p.paymentDate)}
                           </Table.Cell>
                           <Table.Cell fontSize="xs">
-                            <Badge
-                              size="sm"
-                              variant="outline"
-                              colorPalette="blue"
-                            >
-                              {p.method}
-                            </Badge>
+                            <VStack align="start" gap={0}>
+                              <Badge
+                                size="sm"
+                                variant="outline"
+                                colorPalette="blue"
+                              >
+                                {p.method}
+                              </Badge>
+                              {p.bankName && (
+                                <Text fontSize="2xs" color="gray.600">
+                                  {p.bankName}
+                                </Text>
+                              )}
+                            </VStack>
                           </Table.Cell>
                           <Table.Cell fontSize="xs">
                             {p.referenceNumber.trim() !== ""

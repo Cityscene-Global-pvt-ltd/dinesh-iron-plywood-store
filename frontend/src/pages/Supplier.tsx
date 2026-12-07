@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   Box,
   Heading,
@@ -11,7 +11,7 @@ import {
   Icon,
 } from "@chakra-ui/react";
 import { Button } from "@/components/ui/button";
-import { MdAdd, MdLocalShipping, MdOutlineDownload } from "react-icons/md";
+import { MdAdd, MdLocalShipping, MdOutlineDownload, MdOutlineUpload } from "react-icons/md";
 import { SupplierTable } from "@/components/suppliers/SupplierTable";
 import { SupplierModal } from "@/components/suppliers/modal/SupplierModal";
 import { SupplierHistoryModal } from "@/components/suppliers/modal/SupplierHistoryModal";
@@ -29,6 +29,7 @@ import {
   useDeleteSupplierOrderMutation,
   useReceivePurchaseOrderMutation,
   useGetVouchersQuery,
+  useUploadSuppliersMutation,
 } from "@/store/apiSlice";
 import { toast } from "@/utils/toast";
 import PayableSummaryCards from "@/components/suppliers/PayableSummaryCards";
@@ -36,7 +37,7 @@ import SearchBar from "@/components/ui/SearchBar";
 import { CustomDeleteDialog } from "@/components/ui/CustomDeleteDialog";
 import { CustomSpinner } from "@/components/ui/CustomSpinner";
 import { useSearchParams } from "react-router-dom";
-import { transformSupplierData } from "@/exportConfigs/supplierExport";
+import { transformSupplierData, supplierTemplate } from "@/exportConfigs/supplierExport";
 import { handleExport } from "@/utils/export";
 import { useSystemSettings } from "@/hooks/useSystemSettings";
 import { ReceivePurchaseOrder } from "@/components/suppliers/modal/ReceivePurchaseOrder";
@@ -57,6 +58,9 @@ export const SupplierPage = () => {
   const [deleteSupplierOrder] = useDeleteSupplierOrderMutation();
   const [receiveOrder, { isLoading: isReceiving }] =
     useReceivePurchaseOrderMutation();
+  const [uploadSuppliers, { isLoading: isImporting }] =
+    useUploadSuppliersMutation();
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(
     null,
@@ -297,6 +301,25 @@ export const SupplierPage = () => {
     handleExport(data, exportFormat, "Suppliers List");
   };
 
+  const handleDownloadTemplate = () => {
+    handleExport(supplierTemplate, "xlsx", "Suppliers_Import_Template");
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const formData = new FormData();
+    formData.append("file", file);
+    try {
+      const res = await uploadSuppliers(formData).unwrap();
+      toast.success(res?.message || "Suppliers imported successfully!");
+    } catch (err: any) {
+      toast.error(err?.data?.message || "Import failed!");
+    } finally {
+      e.target.value = "";
+    }
+  };
+
   const handleDownloadPO = (o: any) => {
     generateSupplierPDF(o, selectedSupplier, "PO");
   };
@@ -360,8 +383,8 @@ export const SupplierPage = () => {
         <PayableSummaryCards suppliers={displaySuppliers} vouchers={vouchers} />
 
         <Stack gap={6}>
-          <HStack gap="4" width="full">
-            <Box flex="1">
+          <HStack gap="4" width="full" wrap="wrap">
+            <Box flex="1" minW="220px">
               <SearchBar
                 placeholder="Search suppliers..."
                 value={searchQuery}
@@ -369,13 +392,39 @@ export const SupplierPage = () => {
               />
             </Box>
 
-            <Button
-              variant="outline"
-              color="brand.500"
-              onClick={handleExportExcel}
-            >
-              <MdOutlineDownload size="20px" /> Export
-            </Button>
+            <HStack gap={2}>
+              <input
+                type="file"
+                ref={fileInputRef}
+                style={{ display: "none" }}
+                accept=".xlsx, .xls, .csv, .json"
+                onChange={handleImportFile}
+              />
+              <Button
+                variant="outline"
+                color="brand.600"
+                fontSize="sm"
+                onClick={handleDownloadTemplate}
+              >
+                Download Template
+              </Button>
+              <Button
+                variant="outline"
+                color="brand.600"
+                onClick={() => fileInputRef.current?.click()}
+                loading={isImporting}
+                loadingText="Importing..."
+              >
+                <MdOutlineUpload size="20px" /> Import
+              </Button>
+              <Button
+                variant="outline"
+                color="brand.500"
+                onClick={handleExportExcel}
+              >
+                <MdOutlineDownload size="20px" /> Export
+              </Button>
+            </HStack>
           </HStack>
 
           {isLoading ? (

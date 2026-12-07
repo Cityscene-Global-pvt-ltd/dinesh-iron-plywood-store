@@ -1,5 +1,10 @@
 import db from "../config/db.js";
 import { v4 as uuidv4 } from "uuid";
+import {
+  assertBankIfConfigured,
+  deleteAutoBankVoucherTx,
+  upsertAutoBankVoucherTx,
+} from "../utils/bankVoucherSync.js";
 
 export const getLedgersWithPayments = async (type) => {
   let query = `
@@ -33,7 +38,7 @@ export const getLedgersWithPayments = async (type) => {
   const ledgerIds = ledgers.map((ledger) => ledger.id);
 
   const [payments] = await db.query(
-    `SELECT id, ledger_id, payment_date, payment_mode, amount, reference_number 
+    `SELECT id, ledger_id, payment_date, payment_mode, bank_name, amount, reference_number 
      FROM internal_payments 
      WHERE ledger_id IN (?) 
      ORDER BY payment_date DESC`,
@@ -63,17 +68,38 @@ export const getLedgerByIdDB = async (id) => {
 };
 
 export const addPaymentRecord = async (data) => {
-  const { ledgerId, amount, paymentDate, paymentMode, referenceNumber } = data;
+  const {
+    ledgerId,
+    amount,
+    paymentDate,
+    paymentMode,
+    bankName,
+    referenceNumber,
+    userId,
+  } = data;
   const connection = await db.getConnection();
 
   try {
     await connection.beginTransaction();
 
+    await assertBankIfConfigured(connection, paymentMode, bankName, amount);
+
+    const paymentId = uuidv4();
+
     await connection.query(
       `INSERT INTO internal_payments 
-      (id, ledger_id, amount, payment_date, payment_mode, reference_number) 
-      VALUES (?, ?, ?, ?, ?, ?)`,
-      [uuidv4(), ledgerId, amount, paymentDate, paymentMode, referenceNumber],
+      (id, ledger_id, amount, payment_date, payment_mode, bank_name, reference_number, created_by) 
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        paymentId,
+        ledgerId,
+        amount,
+        paymentDate,
+        paymentMode,
+        bankName || null,
+        referenceNumber || null,
+        userId || null,
+      ],
     );
 
     await connection.query(
@@ -83,8 +109,34 @@ export const addPaymentRecord = async (data) => {
       [amount, ledgerId],
     );
 
+    const [ledgerInfo] = await connection.query(
+      `SELECT il.entity_type, COALESCE(s.name, c.customer_name) as entity_name, c.invoice_number
+       FROM internal_ledgers il
+       LEFT JOIN suppliers s ON il.entity_type = 'SUPPLIER' AND il.entity_id = s.id
+       LEFT JOIN sales c ON il.entity_type = 'CUSTOMER' AND il.bill_id = c.id
+       WHERE il.id = ? LIMIT 1`,
+      [ledgerId],
+    );
+    const info = ledgerInfo[0] || {};
+    const isCustomer = info.entity_type === "CUSTOMER";
+
+    await upsertAutoBankVoucherTx(connection, {
+      sourceModule: "INTERNAL_PAYMENT",
+      sourceId: paymentId,
+      bankName,
+      date: paymentDate,
+      voucherType: isCustomer ? "SALES_RECEIPT" : "PURCHASE_PAYMENT",
+      transactionSide: isCustomer ? "CREDIT" : "DEBIT",
+      amount,
+      paymentMode,
+      referenceNo: referenceNumber,
+      particulars: `Internal Ledger (${info.entity_type || "LEDGER"}) - ${info.entity_name || ""}`,
+      narration: info.invoice_number ? `Linked Bill: ${info.invoice_number}` : "Internal ledger settlement",
+      userId,
+    });
+
     await connection.commit();
-    return { success: true };
+    return { success: true, id: paymentId };
   } catch (error) {
     await connection.rollback();
     throw error;
@@ -109,6 +161,8 @@ export const deletePaymentRecord = async (paymentId, ledgerId) => {
     await connection.query("DELETE FROM internal_payments WHERE id = ?", [
       paymentId,
     ]);
+
+    await deleteAutoBankVoucherTx(connection, "INTERNAL_PAYMENT", paymentId);
 
     await connection.query(
       "UPDATE internal_ledgers SET amount_paid = amount_paid - ? WHERE id = ?",

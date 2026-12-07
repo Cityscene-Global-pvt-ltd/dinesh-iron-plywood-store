@@ -11,6 +11,12 @@ export const createExpense = async (req, res) => {
       id: expenseId,
     });
   } catch (error) {
+    if (error.message?.startsWith("BANK_ACCOUNT_REQUIRED")) {
+      return res.status(400).json({
+        success: false,
+        message: "Bank account is required for non-cash payments",
+      });
+    }
     res.status(500).json({ success: false, message: error.message });
   }
 };
@@ -20,6 +26,12 @@ export const getExpenses = async (req, res) => {
     const expenses = await service.fetchAllExpenses();
     res.status(200).json(expenses);
   } catch (error) {
+    if (error.message?.startsWith("BANK_ACCOUNT_REQUIRED")) {
+      return res.status(400).json({
+        success: false,
+        message: "Bank account is required for non-cash payments",
+      });
+    }
     res.status(500).json({ success: false, message: error.message });
   }
 };
@@ -33,6 +45,12 @@ export const updateExpense = async (req, res) => {
       .status(200)
       .json({ success: true, message: "Expense updated successfully" });
   } catch (error) {
+    if (error.message?.startsWith("BANK_ACCOUNT_REQUIRED")) {
+      return res.status(400).json({
+        success: false,
+        message: "Bank account is required for non-cash payments",
+      });
+    }
     res.status(500).json({ success: false, message: error.message });
   }
 };
@@ -46,6 +64,12 @@ export const deleteExpense = async (req, res) => {
       .status(200)
       .json({ success: true, message: "Expense deleted successfully" });
   } catch (error) {
+    if (error.message?.startsWith("BANK_ACCOUNT_REQUIRED")) {
+      return res.status(400).json({
+        success: false,
+        message: "Bank account is required for non-cash payments",
+      });
+    }
     res.status(500).json({ success: false, message: error.message });
   }
 };

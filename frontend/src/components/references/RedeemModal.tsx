@@ -24,6 +24,8 @@ import { RedeemModalProps } from "@/types/references";
 import { useRedeemReferencePointsMutation } from "@/store/apiSlice";
 import { toast } from "@/utils/toast";
 import { getISTDateString } from "@/utils/dateUtils";
+import { BankAccountSelect, isBankPaymentMode } from "@/components/ui/BankAccountSelect";
+import { useSystemSettings } from "@/hooks/useSystemSettings";
 
 export const RedeemModal = ({
   isOpen,
@@ -31,11 +33,13 @@ export const RedeemModal = ({
   reference,
   onSuccess,
 }: RedeemModalProps) => {
+  const { bankList } = useSystemSettings();
   const [redeemPoints, { isLoading }] = useRedeemReferencePointsMutation();
 
   const [points, setPoints] = useState<number | "">("");
   const [amount, setAmount] = useState<number | "">("");
   const [paymentMode, setPaymentMode] = useState<string>("CASH");
+  const [bankName, setBankName] = useState<string>("");
   const [referenceNo, setReferenceNo] = useState<string>("");
   const [notes, setNotes] = useState<string>("");
   const [redemptionDate, setRedemptionDate] = useState<string>(
@@ -51,6 +55,7 @@ export const RedeemModal = ({
       setPoints("");
       setAmount("");
       setPaymentMode("CASH");
+      setBankName("");
       setReferenceNo("");
       setNotes("");
       setRedemptionDate(getISTDateString(new Date()));
@@ -108,12 +113,22 @@ export const RedeemModal = ({
       return;
     }
 
+    if (
+      isBankPaymentMode(paymentMode) &&
+      bankList.length > 0 &&
+      !bankName
+    ) {
+      toast.error("Please select a Bank Account");
+      return;
+    }
+
     try {
       await redeemPoints({
         id: reference.id,
         points: numPoints,
         amount: Number(amount) || numPoints,
         paymentMode,
+        bankName: isBankPaymentMode(paymentMode) ? bankName || undefined : undefined,
         referenceNo: referenceNo.trim() || undefined,
         notes: notes.trim() || undefined,
         redemptionDate,
@@ -295,12 +310,16 @@ export const RedeemModal = ({
                 <SelectRoot
                   collection={paymentModes}
                   value={[paymentMode]}
-                  onValueChange={(details) => setPaymentMode(details.value[0] || "CASH")}
+                  onValueChange={(details) => {
+                    const nextMode = details.value[0] || "CASH";
+                    setPaymentMode(nextMode);
+                    if (!isBankPaymentMode(nextMode)) setBankName("");
+                  }}
                 >
                   <SelectTrigger>
                     <SelectValueText placeholder="Select Mode" />
                   </SelectTrigger>
-                  <SelectContent portalRef={undefined}>
+                  <SelectContent portalled={false}>
                     {paymentModes.items.map((mode) => (
                       <SelectItem key={mode.value} item={mode}>
                         {mode.label}
@@ -319,6 +338,14 @@ export const RedeemModal = ({
                 />
               </Field.Root>
             </Grid>
+
+            {isBankPaymentMode(paymentMode) && (
+              <BankAccountSelect
+                value={bankName}
+                onChange={setBankName}
+                size="md"
+              />
+            )}
 
             <Field.Root>
               <Field.Label>Transaction / Cheque / Reference No</Field.Label>

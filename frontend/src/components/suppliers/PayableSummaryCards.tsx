@@ -24,6 +24,13 @@ const PayableSummaryCards = ({ suppliers, vouchers = [] }: Props) => {
         acc.pendingPayable += balance;
       });
 
+      const directPaid = (supplier.directSales || []).reduce(
+        (sum: number, ds: any) => sum + (Number(ds.amountPaid) || 0),
+        0,
+      );
+      acc.amountPaid += directPaid;
+      acc.pendingPayable -= directPaid;
+
       const ob = Number(supplier.openingBalance) || 0;
       acc.totalAmount += ob;
       acc.pendingPayable += ob;

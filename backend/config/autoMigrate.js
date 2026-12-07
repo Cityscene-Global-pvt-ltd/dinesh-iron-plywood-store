@@ -61,6 +61,9 @@ export const runAutoMigrations = async () => {
   await runSafe("sale_items.selected_unit", () =>
     ensureColumn("sale_items", "selected_unit", "selected_unit VARCHAR(50) DEFAULT NULL AFTER unit"),
   );
+  await runSafe("sale_items.description", () =>
+    ensureColumn("sale_items", "description", "description TEXT DEFAULT NULL AFTER name"),
+  );
   await runSafe("return_items.selected_unit", () =>
     ensureColumn("return_items", "selected_unit", "selected_unit VARCHAR(50) DEFAULT NULL AFTER unit"),
   );
@@ -139,6 +142,38 @@ export const runAutoMigrations = async () => {
       `);
     }
   });
+
+  // 9. Bank account tracking & auto-synced accounting vouchers
+  await runSafe("sales_payments.bank_name", () =>
+    ensureColumn("sales_payments", "bank_name", "bank_name VARCHAR(100) DEFAULT NULL AFTER payment_mode"),
+  );
+  await runSafe("sales_payments.recipient_type", () =>
+    ensureColumn("sales_payments", "recipient_type", "recipient_type VARCHAR(20) NOT NULL DEFAULT 'STORE' AFTER payment_mode"),
+  );
+  await runSafe("sales_payments.supplier_id", () =>
+    ensureColumn("sales_payments", "supplier_id", "supplier_id VARCHAR(50) DEFAULT NULL AFTER bank_name"),
+  );
+  await runSafe("internal_payments.sales_payment_id", () =>
+    ensureColumn("internal_payments", "sales_payment_id", "sales_payment_id INT DEFAULT NULL AFTER reference_number"),
+  );
+  await runSafe("supplier_payments.bank_name", () =>
+    ensureColumn("supplier_payments", "bank_name", "bank_name VARCHAR(100) DEFAULT NULL AFTER method"),
+  );
+  await runSafe("internal_payments.bank_name", () =>
+    ensureColumn("internal_payments", "bank_name", "bank_name VARCHAR(100) DEFAULT NULL AFTER payment_mode"),
+  );
+  await runSafe("reference_redemptions.bank_name", () =>
+    ensureColumn("reference_redemptions", "bank_name", "bank_name VARCHAR(100) DEFAULT NULL AFTER payment_mode"),
+  );
+  await runSafe("expenses.bank_name", () =>
+    ensureColumn("expenses", "bank_name", "bank_name VARCHAR(100) DEFAULT NULL AFTER method"),
+  );
+  await runSafe("accounting_vouchers.source_module", () =>
+    ensureColumn("accounting_vouchers", "source_module", "source_module VARCHAR(50) DEFAULT NULL AFTER approved_by"),
+  );
+  await runSafe("accounting_vouchers.source_id", () =>
+    ensureColumn("accounting_vouchers", "source_id", "source_id VARCHAR(50) DEFAULT NULL AFTER source_module"),
+  );
 
   console.log("[Migration] All schema checks completed successfully.");
 };

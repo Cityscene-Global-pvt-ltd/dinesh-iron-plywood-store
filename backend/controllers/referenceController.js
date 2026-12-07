@@ -92,8 +92,16 @@ export const redeemPoints = async (req, res) => {
     if (error.message === "REFERENCE_NOT_FOUND") {
       return res.status(404).json({ message: "Reference not found" });
     }
-    if (error.message.startsWith("INSUFFICIENT_POINTS") || error.message.includes("greater than 0")) {
-      return res.status(400).json({ message: error.message });
+    if (
+      error.message?.startsWith("BANK_ACCOUNT_REQUIRED") ||
+      error.message.startsWith("INSUFFICIENT_POINTS") ||
+      error.message.includes("greater than 0")
+    ) {
+      return res.status(400).json({
+        message: error.message?.startsWith("BANK_ACCOUNT_REQUIRED")
+          ? "Bank account is required for non-cash payments"
+          : error.message,
+      });
     }
     res.status(500).json({ message: error.message || "Failed to redeem points" });
   }
@@ -129,5 +137,35 @@ export const cancelRedemption = async (req, res) => {
       return res.status(404).json({ message: "Redemption not found" });
     }
     res.status(500).json({ message: error.message || "Failed to cancel redemption" });
+  }
+};
+
+export const importReferencesController = async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: "No file uploaded" });
+    }
+    const result = await referenceService.bulkImportReferences(req.file, req.user);
+    return res.status(200).json({
+      success: true,
+      message: `Successfully imported ${result.affectedRows} references${result.skippedDuplicates ? ` (${result.skippedDuplicates} duplicates skipped)` : ""}`,
+      ...result,
+    });
+  } catch (error) {
+    console.error("Bulk reference import error:", error);
+    const badRequestErrors = [
+      "EMPTY_FILE",
+      "FILE_NOT_FOUND",
+      "UNSUPPORTED_FILE_FORMAT",
+      "NO_VALID_ROWS",
+      "ALL_DUPLICATES",
+    ];
+    const msg =
+      error.message === "ALL_DUPLICATES"
+        ? "All rows in the file already exist in References."
+        : error.message || "Internal Server Error";
+    return res
+      .status(badRequestErrors.includes(error.message) ? 400 : 500)
+      .json({ success: false, message: msg });
   }
 };

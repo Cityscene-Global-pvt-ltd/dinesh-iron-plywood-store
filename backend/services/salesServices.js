@@ -13,6 +13,52 @@ import * as employeeRepo from "../repositories/employeeRepo.js";
 import * as customerRepo from "../repositories/customerRepo.js";
 import { emitGlobalUpdate } from "../socket.js";
 
+const normalizeSalePaymentSplits = (rawPayments, fallback = {}, defaultDate = null) => {
+  const sourceList =
+    Array.isArray(rawPayments) && rawPayments.length > 0
+      ? rawPayments
+      : Number(fallback.amount) > 0
+        ? [fallback]
+        : [];
+
+  const normalized = [];
+  for (const entry of sourceList) {
+    const amt = Number(entry?.amount) || 0;
+    if (amt <= 0) continue;
+
+    const paymentMode = String(entry?.paymentMode || "CASH").trim().toUpperCase();
+    const recipientType =
+      String(entry?.recipientType || (entry?.supplierId ? "SUPPLIER" : "STORE"))
+        .trim()
+        .toUpperCase() === "SUPPLIER"
+        ? "SUPPLIER"
+        : "STORE";
+    const supplierId = recipientType === "SUPPLIER" ? entry?.supplierId || null : null;
+    const bankName = recipientType === "STORE" ? entry?.bankName || null : null;
+    const refRaw = entry?.referenceNumber ? String(entry.referenceNumber).trim() : "";
+
+    if (paymentMode !== "CASH" && !refRaw) {
+      throw new Error("REFERENCE_NUMBER_REQUIRED");
+    }
+    if (recipientType === "SUPPLIER" && !supplierId) {
+      throw new Error("SUPPLIER_REQUIRED");
+    }
+
+    normalized.push({
+      amount: amt,
+      paymentMode,
+      recipientType,
+      bankName,
+      supplierId,
+      referenceNumber:
+        paymentMode === "CASH" ? refRaw || "CASH_PAYMENT" : refRaw,
+      paymentDate: entry?.paymentDate || defaultDate || new Date(),
+    });
+  }
+
+  return normalized;
+};
+
 export const getFormattedSales = async (user) => {
   const canShowAll = user?.role === "SUPER_ADMIN";
   const { sales, items, payments } = await repo.getAllSalesData(canShowAll);
@@ -75,6 +121,38 @@ export const processNewSale = async (data, creator, user) => {
     );
   }
 
+  const saleDateValue = data.saleDate || new Date().toISOString().split("T")[0];
+  const paymentSplits = normalizeSalePaymentSplits(
+    data.payments,
+    {
+      amount: data.amountPaid,
+      paymentMode: data.paymentMode || "CASH",
+      recipientType: data.supplierId ? "SUPPLIER" : "STORE",
+      bankName: data.bankName || null,
+      supplierId: data.supplierId || null,
+      referenceNumber: data.referenceNumber || null,
+      paymentDate: saleDateValue,
+    },
+    saleDateValue,
+  );
+  const totalPaidFromSplits =
+    paymentSplits.length > 0
+      ? paymentSplits.reduce((sum, p) => sum + Number(p.amount || 0), 0)
+      : Number(data.amountPaid) || 0;
+  const totalAmt = Number(data.totalAmount) || 0;
+  const discAmt = Number(data.discount) || 0;
+  if (totalPaidFromSplits > Math.max(0, totalAmt - discAmt)) {
+    throw new Error("PAYMENT_EXCEEDS_BALANCE");
+  }
+  const computedBalance = totalAmt - discAmt - totalPaidFromSplits;
+  const computedStatus =
+    computedBalance <= 0
+      ? "PAID"
+      : totalPaidFromSplits > 0
+        ? "PARTIALLY_PAID"
+        : "PENDING";
+  const firstSupplierSplit = paymentSplits.find((p) => p.recipientType === "SUPPLIER");
+
   const saleData = {
     id: saleId,
     invoiceNumber: data.invoiceNumber,
@@ -83,7 +161,7 @@ export const processNewSale = async (data, creator, user) => {
     customerMobile: data.customerMobile,
     customerAddress: data.customerAddress || null,
     gstNumber: data.gstNumber || null,
-    saleDate: data.saleDate,
+    saleDate: saleDateValue,
     shippingName: data.shippingName || null,
     shippingMobile: data.shippingMobile || null,
     shippingEmail: data.shippingEmail || null,
@@ -96,24 +174,27 @@ export const processNewSale = async (data, creator, user) => {
     gstType: data.gstType || "LOCAL",
     subtotal: Number(data.subtotal) || 0,
     totalGstAmount: Number(data.totalGstAmount) || 0,
-    discount: Number(data.discount) || 0,
-    totalAmount: Number(data.totalAmount) || 0,
-    amountPaid: Number(data.amountPaid) || 0,
-    balance: Number(data.balance) || 0,
-    paymentMode: data.paymentMode || "CASH",
-    referenceNumber: data.referenceNumber || null,
-    paymentStatus: data.paymentStatus || "PENDING",
+    discount: discAmt,
+    totalAmount: totalAmt,
+    amountPaid: totalPaidFromSplits,
+    balance: computedBalance,
+    paymentMode: paymentSplits[0]?.paymentMode || data.paymentMode || "CASH",
+    bankName: paymentSplits[0]?.bankName || data.bankName || null,
+    referenceNumber: paymentSplits[0]?.referenceNumber || data.referenceNumber || null,
+    paymentStatus: data.paymentStatus || computedStatus,
     creator,
     referenceId: data.referenceId || null,
     earnedPoints: calculatedEarnedPoints,
     freightCharges: Number(data.freightCharges) || 0,
     customerId: finalCustomerId,
-    supplierId: data.supplierId || null,
+    supplierId: data.supplierId || firstSupplierSplit?.supplierId || null,
+    payments: paymentSplits,
   };
 
   const itemsData = data.items.map((item) => ({
     ...item,
     itemId: uuidv4(),
+    description: item.description ? String(item.description).trim() : null,
     qty: Number(item.qty) || 0,
     basePrice: Number(item.basePrice) || 0,
     price: Number(item.price) || 0,
@@ -139,6 +220,7 @@ export const processNewSale = async (data, creator, user) => {
     "InternalLedger",
     "Supplier",
     "Notifications",
+    "Accounting",
   ]);
 
   const targets = [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }];
@@ -262,6 +344,7 @@ export const modifySale = async (id, data, user) => {
     "InternalLedger",
     "Supplier",
     "Notifications",
+    "Accounting",
   ]);
 
   let changes = [];
@@ -300,37 +383,66 @@ export const modifySale = async (id, data, user) => {
 export const addSalePayment = async (id, data, user) => {
   const canShowAll = user?.role === "SUPER_ADMIN";
   const oldSale = await repo.getSaleByIdDB(id, canShowAll);
-  const { amount, paymentMode, referenceNumber, paymentDate } = data;
+  if (!oldSale) {
+    throw new Error("SALE_NOT_FOUND");
+  }
 
-  if (!amount || isNaN(amount) || amount <= 0) {
+  const {
+    amount,
+    paymentMode,
+    recipientType,
+    bankName,
+    supplierId,
+    referenceNumber,
+    paymentDate,
+    payments,
+  } = data;
+
+  const finalPaymentDate = paymentDate || new Date();
+  const normalizedPayments = normalizeSalePaymentSplits(
+    payments,
+    {
+      amount,
+      paymentMode: paymentMode || "CASH",
+      recipientType: recipientType || (supplierId ? "SUPPLIER" : "STORE"),
+      bankName: bankName || null,
+      supplierId: supplierId || null,
+      referenceNumber: referenceNumber || null,
+      paymentDate: finalPaymentDate,
+    },
+    finalPaymentDate,
+  );
+
+  if (normalizedPayments.length === 0) {
     throw new Error("INVALID_PAYMENT_AMOUNT");
   }
 
-  if (paymentMode !== "CASH" && !referenceNumber) {
-    throw new Error("REFERENCE_NUMBER_REQUIRED");
-  }
-
-  const finalPaymentDate = paymentDate || new Date();
+  const totalAddedAmount = normalizedPayments.reduce(
+    (sum, p) => sum + Number(p.amount || 0),
+    0,
+  );
 
   const result = await repo.addPartialPaymentTx(id, {
-    amount: Number(amount),
-    paymentMode,
-    referenceNumber: paymentMode === "CASH" ? "CASH_PAYMENT" : referenceNumber,
-    paymentDate: finalPaymentDate,
+    payments: normalizedPayments,
+    userId: user?.id || user?.userId || "SYSTEM",
   });
 
-  emitGlobalUpdate(["Sales", "InternalLedger", "Supplier", "Notifications"]);
+  emitGlobalUpdate(["Sales", "InternalLedger", "Supplier", "Notifications", "Accounting"]);
 
   const targets = [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }];
   if (!canShowAll && oldSale.sale_type === "PAKKA") {
     targets.push({ target_type: "ROLE", target_value: "ADMIN" });
   }
 
+  const modeSummary = normalizedPayments
+    .map((p) => `${p.paymentMode}${p.recipientType === "SUPPLIER" ? " (Supplier)" : ""}`)
+    .join(" + ");
+
   await processNewNotification(
     {
       type: "PAYMENT_RECEIVED",
-      title: `Payment Received: ₹${amount}`,
-      message: `${user.name} ${user.role} recorded ₹${amount} via ${paymentMode} on ${new Date(finalPaymentDate).toLocaleDateString()}. New Balance: ₹${result.updatedBalance}`,
+      title: `Payment Received: ₹${totalAddedAmount}`,
+      message: `${user.name} ${user.role} recorded ₹${totalAddedAmount} via ${modeSummary} on ${new Date(finalPaymentDate).toLocaleDateString()}. New Balance: ₹${result.updatedBalance}`,
       reference_module: "sales",
       reference_id: oldSale.id,
     },
@@ -355,7 +467,7 @@ export const removePayment = async (paymentId, user) => {
 
   const result = await repo.deletePaymentTx(paymentId);
 
-  emitGlobalUpdate(["Sales", "InternalLedger", "Supplier", "Notifications"]);
+  emitGlobalUpdate(["Sales", "InternalLedger", "Supplier", "Notifications", "Accounting"]);
 
   const targets = [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }];
   if (!isSuperAdminAction && saleDetails.saleType === "PAKKA") {
@@ -396,6 +508,7 @@ export const removeSale = async (id, user) => {
     "References",
     "InternalLedger",
     "Supplier",
+    "Accounting",
   ]);
 
   const targets = [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }];
@@ -554,6 +667,7 @@ export const removeReturn = async (returnId, user) => {
     "References",
     "InternalLedger",
     "Supplier",
+    "Accounting",
   ]);
 
   const targets = [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }];

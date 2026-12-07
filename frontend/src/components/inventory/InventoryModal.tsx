@@ -5,30 +5,33 @@ import { InventoryModalProps, Product } from "@/types/inventory";
 import { Button } from "../ui/button";
 import { toast } from "@/utils/toast";
 
+const DEFAULT_FORM_DATA: Product = {
+  name: "",
+  hsn: "",
+  category: "",
+  type: "",
+  unit: "",
+  altUnit: "",
+  altUnitConversion: undefined,
+  size: "",
+  color: "",
+  availableStock: 0,
+  minStockThreshold: undefined,
+  buyingPrice: 0,
+  sellingPrice: 0,
+  conversionRate: 1,
+};
+
 export const InventoryModal = ({
   isOpen,
   onClose,
   onSubmit,
   product,
   mode: initialMode = "add",
+  loading = false,
 }: InventoryModalProps) => {
   const [currentMode, setCurrentMode] = useState(initialMode);
-  const [formData, setFormData] = useState<Product>({
-    name: "",
-    hsn: "",
-    category: "",
-    type: "",
-    unit: "",
-    altUnit: "",
-    altUnitConversion: undefined,
-    size: "",
-    color: "",
-    availableStock: 0,
-    minStockThreshold: undefined,
-    buyingPrice: 0,
-    sellingPrice: 0,
-    conversionRate: 1,
-  });
+  const [formData, setFormData] = useState<Product>(DEFAULT_FORM_DATA);
 
   useEffect(() => {
     setCurrentMode(initialMode);
@@ -36,24 +39,12 @@ export const InventoryModal = ({
 
   useEffect(() => {
     if (product) {
-      setFormData(product);
-    } else {
       setFormData({
-        name: "",
-        hsn: "",
-        category: "",
-        type: "",
-        unit: "",
-        altUnit: "",
-        altUnitConversion: undefined,
-        size: "",
-        color: "",
-        availableStock: 0,
-        minStockThreshold: undefined,
-        buyingPrice: 0,
-        sellingPrice: 0,
-        conversionRate: 1,
+        ...DEFAULT_FORM_DATA,
+        ...product,
       });
+    } else {
+      setFormData(DEFAULT_FORM_DATA);
     }
   }, [product, isOpen]);
 
@@ -149,6 +140,7 @@ export const InventoryModal = ({
       }}
       confirmLabel={currentMode === "add" ? "Add Product" : "Update Product"}
       mode={currentMode}
+      loading={loading}
       onEditClick={() => setCurrentMode("edit")}
     >
       <Stack gap={4}>

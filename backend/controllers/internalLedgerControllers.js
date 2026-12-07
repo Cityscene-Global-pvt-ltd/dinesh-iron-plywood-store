@@ -27,6 +27,12 @@ export const recordPayment = async (req, res) => {
       data: result,
     });
   } catch (error) {
+    if (error.message?.startsWith("BANK_ACCOUNT_REQUIRED")) {
+      return res.status(400).json({
+        success: false,
+        message: "Bank account is required for non-cash payments",
+      });
+    }
     res.status(500).json({
       success: false,
       message: error.message,
@@ -46,6 +52,12 @@ export const deletePayment = async (req, res) => {
       message: "Payment deleted and ledger updated",
     });
   } catch (error) {
+    if (error.message?.startsWith("BANK_ACCOUNT_REQUIRED")) {
+      return res.status(400).json({
+        success: false,
+        message: "Bank account is required for non-cash payments",
+      });
+    }
     res.status(500).json({
       success: false,
       message: error.message,

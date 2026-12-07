@@ -81,6 +81,9 @@ export const approveVoucher = async (id, status, user) => {
 export const updateVoucher = async (id, data, user) => {
   const oldVoucher = await repo.getVoucherByIdDB(id);
   if (!oldVoucher) throw new Error("VOUCHER_NOT_FOUND");
+  if (oldVoucher.source_module) {
+    throw new Error("AUTO_VOUCHER_LOCKED");
+  }
 
   const updateData = {
     voucher_date: data.date,
@@ -120,6 +123,9 @@ export const updateVoucher = async (id, data, user) => {
 export const removeVoucher = async (id, user) => {
   const voucherDetails = await repo.getVoucherByIdDB(id);
   if (!voucherDetails) throw new Error("VOUCHER_NOT_FOUND");
+  if (voucherDetails.source_module) {
+    throw new Error("AUTO_VOUCHER_LOCKED");
+  }
 
   const affectedRows = await repo.deleteVoucherFromDB(id);
   await removeRelatedNotifications(id, "accounting");

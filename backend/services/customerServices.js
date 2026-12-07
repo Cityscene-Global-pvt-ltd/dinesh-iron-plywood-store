@@ -5,6 +5,8 @@ import {
   removeRelatedNotifications,
 } from "../services/notificationServices.js";
 import { toCamelCase } from "../utils/formatter.js";
+import { emitGlobalUpdate } from "../socket.js";
+import { parseNum, parseUploadedSpreadsheet } from "../utils/spreadsheetImport.js";
 
 export const getFormattedCustomers = async () => {
   const data = await repo.fetchAllCustomers();
@@ -158,4 +160,96 @@ export const mergeCustomers = async (winnerId, loserIds, winnerData, user) => {
     },
     [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }],
   );
+};
+
+export const bulkImportCustomers = async (file, user) => {
+  const { ext, rows } = parseUploadedSpreadsheet(file, [
+    "Name",
+    "Customer Name",
+    "Client Name",
+    "Party Name",
+    "Full Name",
+  ]);
+
+  const existingMobiles = await repo.getExistingCustomerMobilesDB();
+  const seenMobiles = new Set(
+    existingMobiles.map((r) => String(r.mobile || "").trim()).filter(Boolean),
+  );
+
+  const creatorId = user?.id || user?.userId || null;
+  const now = new Date();
+  const formattedRows = [];
+  let skippedDuplicates = 0;
+  let skippedInvalid = 0;
+
+  for (const { getAny } of rows) {
+    const name = String(
+      getAny("Name", "Customer Name", "Client Name", "Party Name", "Full Name"),
+    )
+      .trim()
+      .slice(0, 100);
+
+    if (!name) {
+      skippedInvalid++;
+      continue;
+    }
+
+    const mobileRaw = String(
+      getAny("Mobile", "Mobile No", "Phone", "Phone No", "Contact", "Contact No"),
+    )
+      .trim()
+      .slice(0, 30);
+    const mobile = mobileRaw || null;
+
+    if (mobile) {
+      if (seenMobiles.has(mobile)) {
+        skippedDuplicates++;
+        continue;
+      }
+      seenMobiles.add(mobile);
+    }
+
+    const email = String(getAny("Email", "Email ID", "Mail")).trim().slice(0, 100) || null;
+    const address = String(getAny("Address", "Billing Address", "Location", "City")).trim() || null;
+    const gstNumber = String(getAny("GST Number", "GST", "GSTIN", "GST No")).trim().toUpperCase().slice(0, 20) || null;
+    const openingBalance = parseNum(
+      getAny("Opening Balance", "Balance", "Opening Bal"),
+      0,
+    );
+
+    formattedRows.push([
+      uuidv4(),
+      name,
+      email,
+      mobile,
+      address,
+      gstNumber,
+      openingBalance,
+      creatorId,
+      now,
+    ]);
+  }
+
+  if (formattedRows.length === 0) {
+    if (skippedDuplicates > 0) {
+      throw new Error("ALL_DUPLICATES");
+    }
+    throw new Error("NO_VALID_ROWS");
+  }
+
+  const affectedRows = await repo.bulkInsertCustomersDB(formattedRows);
+  emitGlobalUpdate(["Customers"]);
+
+  await processNewNotification(
+    {
+      type: "BULK_IMPORT",
+      title: "Bulk Customers Import",
+      message: `${user?.name || "Admin"} (${user?.role || "USER"}) imported ${affectedRows} customers via ${ext.toUpperCase()} file.`,
+      reference_module: "customers",
+      reference_id: "BULK",
+    },
+    [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }],
+  );
+
+  return { affectedRows, skippedDuplicates, skippedInvalid };
 };

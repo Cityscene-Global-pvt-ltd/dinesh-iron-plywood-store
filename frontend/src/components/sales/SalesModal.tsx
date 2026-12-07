@@ -25,7 +25,9 @@ import { CustomModal } from "@/components/ui/CustomModal";
 import { CustomTable } from "../ui/CustomTable";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { SelectedProduct, SalesModalProps } from "@/types/sales";
+import { Product } from "@/types/inventory";
 import { MdDelete, MdEdit } from "react-icons/md";
+import { InventoryModal } from "@/components/inventory/InventoryModal";
 
 // Polyfill: crypto.randomUUID() only works in HTTPS/localhost (secure contexts).
 // Falls back to a Math.random-based UUID v4 for plain HTTP deployments.
@@ -41,11 +43,25 @@ const generateUUID = (): string => {
   });
 };
 import { toast } from "@/utils/toast";
-import { useGetReferencesQuery, useGetCustomersQuery, useLazyGetCustomerItemPricesQuery, useGetSuppliersQuery } from "@/store/apiSlice";
+import {
+  useGetReferencesQuery,
+  useGetCustomersQuery,
+  useLazyGetCustomerItemPricesQuery,
+  useGetSuppliersQuery,
+  useAddProductMutation,
+} from "@/store/apiSlice";
 import { Button } from "../ui/button";
 import { getISTDateString, formatDate } from "@/utils/dateUtils";
 import { useSystemSettings } from "@/hooks/useSystemSettings";
 import { Checkbox } from "../ui/checkbox";
+import { SalePaymentSplitsEditor } from "./SalePaymentSplitsEditor";
+import {
+  PaymentSplitItem,
+  createEmptyPaymentSplit,
+  sumPaymentSplits,
+  toPaymentSplitPayload,
+  validatePaymentSplits,
+} from "@/utils/paymentSplits";
 
 export const SalesModal = ({
   isOpen,
@@ -59,7 +75,7 @@ export const SalesModal = ({
   billPrefix = "INV-",
   loading,
 }: SalesModalProps) => {
-  const { referralPercent, priceInflationPercent } = useSystemSettings();
+  const { referralPercent, priceInflationPercent, bankList } = useSystemSettings();
   const { data: references = [] } = useGetReferencesQuery();
   const { data: allCustomers = [] } = useGetCustomersQuery();
   const { data: allSuppliers = [] } = useGetSuppliersQuery();
@@ -76,6 +92,10 @@ export const SalesModal = ({
   const [selectedProductId, setSelectedProductId] = useState<string | null>(
     null,
   );
+  const [productSelectOpen, setProductSelectOpen] = useState(false);
+  const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
+  const [quickAddInitialName, setQuickAddInitialName] = useState("");
+  const [addProduct, { isLoading: isQuickAdding }] = useAddProductMutation();
   const [discountType, setDiscountType] = useState<"amount" | "percentage">(
     "amount",
   );
@@ -103,13 +123,15 @@ export const SalesModal = ({
     amountPaid: 0,
     balance: 0,
     paymentMode: "CASH",
+    bankName: "",
     referenceNumber: "",
   });
   const [selectedItems, setSelectedItems] = useState<SelectedProduct[]>([]);
   const [selectedReferenceId, setSelectedReferenceId] = useState("");
   const [refSearch, setRefSearch] = useState("");
-  const [selectedSupplierId, setSelectedSupplierId] = useState("");
-  const [supplierSearch, setSupplierSearch] = useState("");
+  const [paymentSplits, setPaymentSplits] = useState<PaymentSplitItem[]>([
+    createEmptyPaymentSplit(),
+  ]);
   const [isShippingSame, setIsShippingSame] = useState(false);
   const [billMode, setBillMode] = useState<"AUTO" | "MANUAL">("AUTO");
   const [freightCharges, setFreightCharges] = useState<number>(0);
@@ -123,15 +145,6 @@ export const SalesModal = ({
   useEffect(() => {
     setCurrentMode(initialMode);
   }, [initialMode, isOpen]);
-
-  const paymentMethods = createListCollection({
-    items: [
-      { label: "Cash", value: "CASH" },
-      { label: "Bank Transfer", value: "BANK_TRANSFER" },
-      { label: "UPI", value: "UPI" },
-      { label: "Cheque", value: "CHEQUE" },
-    ],
-  });
 
   const generateNextBillNo = (lastBill?: string) => {
     if (!lastBill) return "";
@@ -179,16 +192,34 @@ export const SalesModal = ({
       );
       setGstType((sale.gstType as any) || "LOCAL");
       setSelectedReferenceId(sale?.referenceId ? sale?.referenceId : "");
-      setSelectedSupplierId(sale?.supplierId ? sale?.supplierId : "");
       setPaymentData({
         discount: sale.discount || 0,
         amountPaid: sale.amountPaid || 0,
         balance: sale.balance,
         paymentMode:
           (sale.payments && sale?.payments[0]?.paymentMode) || "CASH",
+        bankName:
+          (sale.payments && sale?.payments[0]?.bankName) || "",
         referenceNumber:
           (sale.payments && sale?.payments[0]?.referenceNumber) || "",
       });
+      const mappedSplits: PaymentSplitItem[] =
+        Array.isArray(sale.payments) && sale.payments.length > 0
+          ? sale.payments.map((p: any, idx: number) => ({
+              amount: Number(p.amount) || 0,
+              recipientType:
+                p.recipientType ||
+                (p.supplierId || (idx === 0 && sale.supplierId)
+                  ? "SUPPLIER"
+                  : "STORE"),
+              paymentMode: p.paymentMode || "CASH",
+              bankName: p.bankName || "",
+              supplierId:
+                p.supplierId || (idx === 0 && sale.supplierId ? sale.supplierId : ""),
+              referenceNumber: p.referenceNumber || "",
+            }))
+          : [createEmptyPaymentSplit()];
+      setPaymentSplits(mappedSplits);
       setFreightCharges(sale.freightCharges || 0);
 
       const isSame =
@@ -203,9 +234,32 @@ export const SalesModal = ({
           setCustomerData(draft.customerData);
           setSelectedItems(draft.selectedItems || []);
           setGstType(draft.gstType || "LOCAL");
-          setPaymentData(draft.paymentData || { discount: 0, amountPaid: 0, balance: 0, paymentMode: "CASH", referenceNumber: "" });
+          setPaymentData({
+            discount: 0,
+            amountPaid: 0,
+            balance: 0,
+            paymentMode: "CASH",
+            bankName: "",
+            referenceNumber: "",
+            ...(draft.paymentData || {}),
+          });
           setSelectedReferenceId(draft.selectedReferenceId || "");
-          setSelectedSupplierId(draft.selectedSupplierId || "");
+          if (Array.isArray(draft.paymentSplits) && draft.paymentSplits.length > 0) {
+            setPaymentSplits(draft.paymentSplits);
+          } else if (draft.paymentData?.amountPaid > 0) {
+            setPaymentSplits([
+              {
+                amount: Number(draft.paymentData.amountPaid) || 0,
+                recipientType: draft.selectedSupplierId ? "SUPPLIER" : "STORE",
+                paymentMode: draft.paymentData.paymentMode || "CASH",
+                bankName: draft.paymentData.bankName || "",
+                supplierId: draft.selectedSupplierId || "",
+                referenceNumber: draft.paymentData.referenceNumber || "",
+              },
+            ]);
+          } else {
+            setPaymentSplits([createEmptyPaymentSplit()]);
+          }
           setFreightCharges(draft.freightCharges || 0);
           setBillMode(draft.billMode || "AUTO");
           setIsShippingSame(draft.isShippingSame || false);
@@ -235,13 +289,14 @@ export const SalesModal = ({
         });
         setIsShippingSame(false);
         setSelectedItems([]);
-        setSelectedSupplierId("");
+        setPaymentSplits([createEmptyPaymentSplit()]);
         setGstType("LOCAL");
         setPaymentData({
           discount: 0,
           amountPaid: 0,
           balance: 0,
           paymentMode: "CASH",
+          bankName: "",
           referenceNumber: "",
         });
         setBillMode(generateNextBillNo(lastBillNumber) ? "MANUAL" : "AUTO");
@@ -260,8 +315,8 @@ export const SalesModal = ({
         selectedItems,
         gstType,
         paymentData,
+        paymentSplits,
         selectedReferenceId,
-        selectedSupplierId,
         freightCharges,
         billMode,
         isShippingSame,
@@ -272,7 +327,7 @@ export const SalesModal = ({
     return () => {
       if (draftSaveTimer.current) clearTimeout(draftSaveTimer.current);
     };
-  }, [isOpen, sale, isView, isEdit, customerData, selectedItems, gstType, paymentData, selectedReferenceId, selectedSupplierId, freightCharges, billMode, isShippingSame]);
+  }, [isOpen, sale, isView, isEdit, customerData, selectedItems, gstType, paymentData, paymentSplits, selectedReferenceId, freightCharges, billMode, isShippingSame]);
 
   // Clear draft on successful submit
   const clearDraft = useCallback(() => {
@@ -364,8 +419,8 @@ export const SalesModal = ({
     () =>
       (products || []).filter(
         (p) =>
-          p.name.toLowerCase().includes(productSearch.toLowerCase()) ||
-          p.hsn.includes(productSearch),
+          (p.name || "").toLowerCase().includes(productSearch.toLowerCase()) ||
+          (p.hsn || "").toLowerCase().includes(productSearch.toLowerCase()),
       ),
     [products, productSearch],
   );
@@ -407,6 +462,11 @@ export const SalesModal = ({
     return { subtotal, totalAmount: subtotal + totalGst, totalGst };
   };
 
+  const totalPaidAmount = useMemo(
+    () => (isEdit || isView ? Number(paymentData.amountPaid) || 0 : sumPaymentSplits(paymentSplits)),
+    [isEdit, isView, paymentData.amountPaid, paymentSplits],
+  );
+
   const { subtotal, totalGst, totalAmount, grossTotal, balance } =
     useMemo(() => {
       const totals = calculateTotals(selectedItems);
@@ -418,7 +478,7 @@ export const SalesModal = ({
       const bal =
         finalGross -
         (Number(paymentData.discount) || 0) -
-        (Number(paymentData.amountPaid) || 0);
+        totalPaidAmount;
 
       const finalBal = Math.round(bal);
 
@@ -433,7 +493,7 @@ export const SalesModal = ({
       selectedItems,
       freightCharges,
       paymentData.discount,
-      paymentData.amountPaid,
+      totalPaidAmount,
     ]);
 
   const getCalculatedItem = (
@@ -483,10 +543,7 @@ export const SalesModal = ({
     };
   };
 
-  const handleAddProduct = (productId: string) => {
-    const product = products.find((p) => p.id === productId);
-    if (!product) return;
-
+  const addProductToBill = useCallback((product: Product) => {
     // ── 3-Tier price selection ──────────────────────────────────
     // Tier 1: Customer's last price for this exact product
     // Tier 2: Last price this product was sold to anyone (global)
@@ -508,9 +565,11 @@ export const SalesModal = ({
       productId: product.id,
       lineId,
       name: product.name || "Unknown Product",
+      description: "",
       hsn: product.hsn || "",
       size: product.size || "",
       color: product.color || "",
+      availableStock: Number(product.availableStock) || 0,
       qty: 1,
       basePrice: effectiveBasePrice,
       originalBasePrice: effectiveBasePrice,
@@ -533,7 +592,60 @@ export const SalesModal = ({
       selectedReferenceId,
       priceInflationPercent,
     );
-    setSelectedItems([...selectedItems, calculatedItem]);
+    setSelectedItems((prev) => [...prev, calculatedItem]);
+  }, [customerData.customerId, customerItemPrices, gstType, selectedReferenceId, priceInflationPercent]);
+
+  const handleAddProduct = (productId: string) => {
+    const product = products.find((p) => p.id === productId);
+    if (!product) return;
+    addProductToBill(product);
+  };
+
+  const openQuickCreateModal = useCallback(() => {
+    setQuickAddInitialName(productSearch.trim());
+    setProductSelectOpen(false);
+    setIsQuickAddOpen(true);
+  }, [productSearch]);
+
+  useEffect(() => {
+    if (!isOpen || isView || isQuickAddOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        (e.code === "KeyC" || e.key.toLowerCase() === "c")
+      ) {
+        e.preventDefault();
+        openQuickCreateModal();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, isView, isQuickAddOpen, openQuickCreateModal]);
+
+  const handleQuickAddProduct = async (newProductData: Product) => {
+    try {
+      const payload = { ...newProductData, inventoryType: "PAKKA" };
+      const res = await addProduct(payload).unwrap();
+      const createdProduct: Product = {
+        ...payload,
+        id: res.id,
+        name: payload.name.toLowerCase().trim(),
+        hsn: (payload.hsn || "").trim().toUpperCase(),
+        availableStock: Number(payload.availableStock) || 0,
+        buyingPrice: Number(payload.buyingPrice) || 0,
+        sellingPrice: Number(payload.sellingPrice) || 0,
+        conversionRate: Number(payload.conversionRate) || 1,
+      };
+      addProductToBill(createdProduct);
+      setProductSearch("");
+      setSelectedProductId(null);
+      setIsQuickAddOpen(false);
+      toast.success("Product created and added to bill!");
+    } catch (error: any) {
+      toast.error(error?.data?.message || "Failed to add product");
+    }
   };
 
   const updateItem = (lineId: string, updates: any) => {
@@ -582,22 +694,6 @@ export const SalesModal = ({
     { label: "Total", align: "end" as const },
     ...(!isView ? [{ label: "Action", align: "center" as const }] : []),
   ];
-
-  const supplierCollection = useMemo(() => {
-    const filtered = (allSuppliers || []).filter(
-      (s: any) =>
-        s.name?.toLowerCase().includes(supplierSearch.toLowerCase()) ||
-        s.mobile?.includes(supplierSearch),
-    );
-
-    return createListCollection<{ label: string; value: string; mobile: string }>({
-      items: filtered.map((s: any) => ({
-        label: String(s.name || ""),
-        value: String(s.id || ""),
-        mobile: String(s.mobile || ""),
-      })),
-    });
-  }, [allSuppliers, supplierSearch]);
 
   const referenceCollection = useMemo(() => {
     const filtered = references.filter(
@@ -782,7 +878,8 @@ export const SalesModal = ({
             : "Record New Sale"
       }
       open={isOpen}
-      onOpenChange={({ open }) => !open && onClose()}
+      onOpenChange={({ open }) => !open && !isQuickAddOpen && onClose()}
+      closeOnInteractOutside={!loading && !isQuickAddOpen}
       onEditClick={() => setCurrentMode("edit")}
       onConfirm={() => {
         const validation = validateSaleData({
@@ -804,18 +901,25 @@ export const SalesModal = ({
           return;
         }
 
-        if (
-          paymentData.paymentMode !== "CASH" &&
-          !paymentData.referenceNumber
-        ) {
-          toast.error(
-            `Reference Number is mandatory for this payment mode ${paymentData?.paymentMode}`,
+        const currentDiscount = Number(paymentData.discount) || 0;
+        const maxPayableNow = Math.max(0, grossTotal - currentDiscount);
+
+        if (!isEdit) {
+          const splitErr = validatePaymentSplits(
+            paymentSplits,
+            maxPayableNow,
+            bankList,
+            false,
           );
-          return;
+          if (splitErr) {
+            toast.error(splitErr);
+            return;
+          }
         }
 
-        const currentPaid = Number(paymentData.amountPaid) || 0;
-        const currentDiscount = Number(paymentData.discount) || 0;
+        const currentPaid = isEdit
+          ? Number(paymentData.amountPaid) || 0
+          : sumPaymentSplits(paymentSplits);
         const currentBalance = grossTotal - currentPaid - currentDiscount;
 
         let paymentStatus = "PENDING";
@@ -839,6 +943,14 @@ export const SalesModal = ({
         };
 
         const finalBillNo = customerData.billNo || `${billPrefix}${Date.now()}`;
+        const splitPayloads = toPaymentSplitPayload(
+          paymentSplits,
+          customerData.saleDate,
+        );
+        const primarySplit = splitPayloads[0];
+        const firstSupplierSplit = splitPayloads.find(
+          (s) => s.recipientType === "SUPPLIER",
+        );
 
         clearDraft();
         onSubmit({
@@ -857,12 +969,16 @@ export const SalesModal = ({
           totalGstAmount: totalGst,
           discount: currentDiscount,
           amountPaid: currentPaid,
-          paymentMode: paymentData.paymentMode,
-          referenceNumber: paymentData.referenceNumber,
+          paymentMode: primarySplit?.paymentMode || "CASH",
+          bankName: primarySplit?.bankName || null,
+          referenceNumber: primarySplit?.referenceNumber || "",
+          payments: isEdit ? undefined : splitPayloads,
           balance: currentBalance,
           paymentStatus: paymentStatus,
           referenceId: selectedReferenceId,
-          supplierId: selectedSupplierId || undefined,
+          supplierId: isEdit
+            ? sale?.supplierId || undefined
+            : firstSupplierSplit?.supplierId || undefined,
           earnedPoints: earnedPoints,
         });
       }}
@@ -1372,91 +1488,9 @@ export const SalesModal = ({
                   </SelectContent>
                 </SelectRoot>
               </Field.Root>
-              <Field.Root>
-                <Field.Label>Attach Supplier (Direct Payment)</Field.Label>
-                <SelectRoot
-                  collection={supplierCollection}
-                  value={selectedSupplierId ? [selectedSupplierId] : []}
-                  onValueChange={(e) =>
-                    e.value[0] && setSelectedSupplierId(e.value[0])
-                  }
-                  disabled={isView}
-                >
-                  <SelectTrigger>
-                    <SelectValueText placeholder="Optional: route payment to supplier..." />
-                  </SelectTrigger>
-                  <SelectContent portalled={false}>
-                    <Box p={2}>
-                      <Input
-                        placeholder="Search supplier name or mobile..."
-                        size="sm"
-                        value={supplierSearch}
-                        onChange={(e) => setSupplierSearch(e.target.value)}
-                        onKeyDown={(e) => e.stopPropagation()}
-                      />
-                    </Box>
-                    {supplierCollection.items.map((sup) => (
-                      <SelectItem key={sup.value} item={sup}>
-                        <Stack gap={0}>
-                          <Text fontSize="sm" fontWeight="medium" textTransform="capitalize">
-                            {sup.label}
-                          </Text>
-                          <Text fontSize="xs" color="gray.500">
-                            {sup.mobile}
-                          </Text>
-                        </Stack>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </SelectRoot>
-              </Field.Root>
             </Grid>
           </Box>
         </Stack>
-
-        {selectedSupplierId && (() => {
-          const attachedSup = (allSuppliers || []).find((s: any) => s.id === selectedSupplierId);
-          return (
-            <Box
-              mt={2}
-              p={3}
-              bg="purple.50"
-              borderRadius="lg"
-              borderWidth="1px"
-              borderColor="purple.200"
-              width="full"
-            >
-              <Flex justify="space-between" align="center" gap={4}>
-                <HStack gap={3}>
-                  <Badge colorPalette="purple" variant="solid">
-                    Direct Payment to Supplier
-                  </Badge>
-                  <Text fontSize="sm" fontWeight="bold" textTransform="capitalize" color="purple.900">
-                    {attachedSup?.name || "Selected Supplier"}
-                  </Text>
-                  {attachedSup?.mobile && (
-                    <Text fontSize="xs" color="purple.700">
-                      ({attachedSup.mobile})
-                    </Text>
-                  )}
-                </HStack>
-                {!isView && (
-                  <Button
-                    size="xs"
-                    variant="subtle"
-                    colorPalette="red"
-                    onClick={() => setSelectedSupplierId("")}
-                  >
-                    Remove
-                  </Button>
-                )}
-              </Flex>
-              <Text fontSize="xs" color="purple.700" mt={1}>
-                This bill's payment will be linked and shown in this supplier's ledger.
-              </Text>
-            </Box>
-          );
-        })()}
 
         {selectedReferenceId && (
           <Box
@@ -1571,15 +1605,33 @@ export const SalesModal = ({
 
         {!isView && (
           <Field.Root>
-            <Field.Label>Add Product *</Field.Label>
+            <Flex justify="space-between" align="center" w="full" mb={1}>
+              <Field.Label mb={0}>Add Product *</Field.Label>
+              <HStack gap={2}>
+                <Text fontSize="xs" color="gray.500">
+                  Not found? Press <b>Alt+C</b>
+                </Text>
+                <Button
+                  size="2xs"
+                  variant="outline"
+                  colorPalette="brand"
+                  onClick={openQuickCreateModal}
+                >
+                  + New Item (Alt+C)
+                </Button>
+              </HStack>
+            </Flex>
             <SelectRoot
               collection={productCollection}
+              open={productSelectOpen}
+              onOpenChange={(e) => setProductSelectOpen(e.open)}
               value={selectedProductId ? [selectedProductId] : []}
               onValueChange={(e) => {
                 const id = e.value[0];
                 if (id) {
                   handleAddProduct(id);
                   setSelectedProductId(null);
+                  setProductSearch("");
                 }
               }}
             >
@@ -1589,23 +1641,85 @@ export const SalesModal = ({
               <SelectContent>
                 <Box p={2}>
                   <Input
-                    placeholder="Search name or hsn..."
+                    placeholder="Search name or hsn... (Alt+C to create)"
                     size="sm"
                     value={productSearch}
                     onChange={(e) => setProductSearch(e.target.value)}
-                    onKeyDown={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => {
+                      if (
+                        e.altKey &&
+                        !e.ctrlKey &&
+                        !e.metaKey &&
+                        (e.code === "KeyC" || e.key.toLowerCase() === "c")
+                      ) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        openQuickCreateModal();
+                        return;
+                      }
+                      e.stopPropagation();
+                    }}
                   />
                 </Box>
-                {productCollection.items.map((i) => (
-                  <SelectItem key={i.value} item={i}>
-                    <Text textTransform="uppercase" whiteSpace="normal" wordBreak="break-word">
-                      {i.label} ({i.hsn}) {i.size ? `- ${i.size}` : ""}{" "}
-                      {i.unit ? `- ${i.unit}` : ""}
-                      {(i as any).altUnit ? ` / ${(i as any).altUnit}` : ""}
-                      {i.color ? `- ${i.color}` : ""}
+                {productCollection.items.length === 0 ? (
+                  <Box p={3} textAlign="center">
+                    <Text fontSize="xs" color="gray.500" mb={2}>
+                      No matching product found
                     </Text>
-                  </SelectItem>
-                ))}
+                    <Button
+                      size="xs"
+                      colorPalette="brand"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        openQuickCreateModal();
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openQuickCreateModal();
+                      }}
+                    >
+                      + Create &quot;{productSearch.trim() || "New Item"}&quot; (Alt+C)
+                    </Button>
+                  </Box>
+                ) : (
+                  <>
+                    {productCollection.items.map((i) => (
+                      <SelectItem key={i.value} item={i}>
+                        <Text textTransform="uppercase" whiteSpace="normal" wordBreak="break-word">
+                          {i.label} ({i.hsn}) {i.size ? `- ${i.size}` : ""}{" "}
+                          {i.unit ? `- ${i.unit}` : ""}
+                          {(i as any).altUnit ? ` / ${(i as any).altUnit}` : ""}
+                          {i.color ? `- ${i.color}` : ""}
+                        </Text>
+                      </SelectItem>
+                    ))}
+                    <Box
+                      p={2}
+                      borderTopWidth="1px"
+                      borderColor="gray.100"
+                      bg="gray.50"
+                    >
+                      <Button
+                        size="xs"
+                        width="full"
+                        variant="ghost"
+                        colorPalette="brand"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          openQuickCreateModal();
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openQuickCreateModal();
+                        }}
+                      >
+                        + Create new item in inventory (Alt+C)
+                      </Button>
+                    </Box>
+                  </>
+                )}
               </SelectContent>
             </SelectRoot>
           </Field.Root>
@@ -1621,7 +1735,7 @@ export const SalesModal = ({
               const hasAltUnit = !!(item.altUnit && item.altUnitConversion && item.altUnitConversion > 0);
               return (
                 <Table.Row key={item.lineId || item.id}>
-                  <Table.Cell fontWeight="medium">
+                  <Table.Cell fontWeight="medium" minW="220px">
                     <Box>
                       {item.name} {item.size ? `- ${item.size}` : ""}{" "}
                       {item.color ? `- ${item.color}` : ""}
@@ -1630,7 +1744,7 @@ export const SalesModal = ({
                           Available:{" "}
                           <b>
                             {products.find((p) => p.id === item.id)
-                              ?.availableStock ?? 0}
+                              ?.availableStock ?? (item as any).availableStock ?? 0}
                           </b>
                         </Text>
                       )}
@@ -1638,6 +1752,26 @@ export const SalesModal = ({
                         <Text fontSize="xs" color="gray.500">
                           HSN: {item.hsn}
                         </Text>
+                      )}
+                      {!isView ? (
+                        <Input
+                          size="xs"
+                          mt={1.5}
+                          bg="white"
+                          placeholder="Item description (software only, not printed)..."
+                          value={item.description || ""}
+                          onChange={(e) =>
+                            updateItem(item.lineId!, {
+                              description: e.target.value,
+                            })
+                          }
+                        />
+                      ) : (
+                        item.description && (
+                          <Text fontSize="xs" color="gray.600" mt={1} whiteSpace="pre-wrap">
+                            {item.description}
+                          </Text>
+                        )
                       )}
                     </Box>
                   </Table.Cell>
@@ -2071,7 +2205,7 @@ export const SalesModal = ({
                     }
 
                     const maxAllowed = Math.round(
-                      grossTotal - (Number(paymentData.amountPaid) || 0),
+                      grossTotal - totalPaidAmount,
                     );
 
                     if (calcDiscount > maxAllowed) {
@@ -2086,51 +2220,6 @@ export const SalesModal = ({
                       calcDiscount.toString(),
                     );
                   }}
-                  onWheel={(e) => (e.target as HTMLInputElement).blur()}
-                  onKeyDown={(e) =>
-                    ["e", "E", "+", "-", "."].includes(e.key) &&
-                    e.preventDefault()
-                  }
-                />
-              </Box>
-
-              <Box>
-                <Text fontSize="xs" fontWeight="bold" mb={1.5}>
-                  AMOUNT PAID (₹)
-                </Text>
-                <Input
-                  type="number"
-                  bg="white"
-                  readOnly={isView || isEdit}
-                  value={
-                    paymentData.amountPaid === 0 ? "" : paymentData.amountPaid
-                  }
-                  placeholder="0"
-                  onChange={(e) => {
-                    let rawValue = e.target.value;
-
-                    if (rawValue === "") {
-                      handlePaymentInputChange("amountPaid", "0");
-                      return;
-                    }
-
-                    let val = Math.round(parseFloat(rawValue));
-                    if (isNaN(val) || val < 0) return;
-
-                    const maxAllowed = Math.round(
-                      grossTotal - (Number(paymentData.discount) || 0),
-                    );
-
-                    if (val > maxAllowed) {
-                      toast.warning(
-                        `Amount paid cannot exceed total bill amount.`,
-                      );
-                      val = maxAllowed;
-                    }
-
-                    handlePaymentInputChange("amountPaid", val.toString());
-                  }}
-                  min={0}
                   onWheel={(e) => (e.target as HTMLInputElement).blur()}
                   onKeyDown={(e) =>
                     ["e", "E", "+", "-", "."].includes(e.key) &&
@@ -2159,60 +2248,19 @@ export const SalesModal = ({
                 />
               </Box>
 
-              <Box>
-                <Text fontSize="xs" fontWeight="bold" mb={1.5}>
-                  PAYMENT MODE
-                </Text>
-                <SelectRoot
-                  collection={paymentMethods}
-                  value={[paymentData.paymentMode || "CASH"]}
-                  disabled={isView || isEdit}
-                  onValueChange={(e) => {
-                    if (e.value[0]) {
-                      setPaymentData({
-                        ...paymentData,
-                        paymentMode: e.value[0],
-                      });
-                    }
-                  }}
-                >
-                  <SelectTrigger bg="white">
-                    <SelectValueText />
-                  </SelectTrigger>
-                  <SelectContent portalled={false}>
-                    {paymentMethods.items.map((m) => (
-                      <SelectItem key={m.value} item={m}>
-                        {m.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </SelectRoot>
-              </Box>
-
-              <Box gridColumn="span 2">
-                <Text fontSize="xs" fontWeight="bold" mb={1.5}>
-                  REF / UTR NO.{" "}
-                  {paymentData.paymentMode !== "CASH" && (
-                    <Text as="span" color="red.500">
-                      *
-                    </Text>
-                  )}
-                </Text>
-                <Input
-                  placeholder={
-                    paymentData.paymentMode === "CASH" ? "N/A" : "Enter Ref"
-                  }
-                  bg="white"
-                  readOnly={isView || isEdit}
-                  value={paymentData.referenceNumber}
-                  onChange={(e) =>
-                    setPaymentData({
-                      ...paymentData,
-                      referenceNumber: e.target.value,
-                    })
-                  }
-                />
-              </Box>
+              <SalePaymentSplitsEditor
+                splits={paymentSplits}
+                onChange={setPaymentSplits}
+                suppliers={allSuppliers || []}
+                maxTotal={Math.max(
+                  0,
+                  grossTotal - (Number(paymentData.discount) || 0),
+                )}
+                disabled={isView || isEdit}
+                maxSplits={2}
+                addButtonLabel="+ Split Payment (Y)"
+                defaultDate={customerData.saleDate}
+              />
             </Grid>
           </Box>
 
@@ -2287,7 +2335,7 @@ export const SalesModal = ({
                     (-) Amount Paid:
                   </Text>
                   <Text color="green.600">
-                    - ₹{Number(paymentData.amountPaid).toFixed(2)}
+                    - ₹{Number(totalPaidAmount).toFixed(2)}
                   </Text>
                 </HStack>
 
@@ -2331,6 +2379,15 @@ export const SalesModal = ({
           </Box>
         </Flex>
       </Stack>
+
+      <InventoryModal
+        isOpen={isQuickAddOpen}
+        onClose={() => setIsQuickAddOpen(false)}
+        onSubmit={handleQuickAddProduct}
+        product={{ name: quickAddInitialName }}
+        mode="add"
+        loading={isQuickAdding}
+      />
     </CustomModal>
   );
 };

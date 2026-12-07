@@ -31,6 +31,11 @@ export const updateVoucher = async (req, res) => {
     if (error.message === "VOUCHER_NOT_FOUND") {
       return res.status(404).json({ message: "Voucher not found" });
     }
+    if (error.message === "AUTO_VOUCHER_LOCKED") {
+      return res.status(400).json({
+        message: "Auto-synced bank entries cannot be edited here. Update the original transaction instead.",
+      });
+    }
     res.status(500).json({ message: error.message || "Internal server error" });
   }
 };
@@ -44,6 +49,11 @@ export const deleteVoucher = async (req, res) => {
   } catch (error) {
     if (error.message === "VOUCHER_NOT_FOUND") {
       return res.status(404).json({ message: "Voucher not found" });
+    }
+    if (error.message === "AUTO_VOUCHER_LOCKED") {
+      return res.status(400).json({
+        message: "Auto-synced bank entries cannot be deleted here. Delete or revert the original transaction instead.",
+      });
     }
     res.status(500).json({ message: error.message || "Internal server error" });
   }

@@ -101,7 +101,19 @@ export const VoucherList = ({
 
             <Table.Cell py={4} px={4}>
               <Stack gap={1}>
-                {getVoucherBadge(voucher.voucherType)}
+                <HStack gap={1} wrap="wrap">
+                  {getVoucherBadge(voucher.voucherType)}
+                  {voucher.sourceModule && (
+                    <Badge colorPalette="purple" variant="subtle" size="xs">
+                      Auto
+                    </Badge>
+                  )}
+                </HStack>
+                {voucher.bankName && (
+                  <Text fontSize="xs" color="brand.700" fontWeight="medium">
+                    {voucher.bankName}
+                  </Text>
+                )}
                 {voucher.relatedEntityType !== 'NONE' && voucher.relatedEntityType && (
                    <Text fontSize="xs" color="gray.500" fontWeight="bold">Ref: {voucher.relatedEntityType}</Text>
                 )}
@@ -172,23 +184,27 @@ export const VoucherList = ({
                   <MdVisibility />
                 </IconButton>
 
-                <IconButton
-                  variant="ghost"
-                  size="sm"
-                  colorPalette="blue"
-                  onClick={() => onEdit(voucher)}
-                >
-                  <MdEdit />
-                </IconButton>
-                {(isSuperAdmin || isAdmin) && (
-                  <IconButton
-                    variant="ghost"
-                    size="sm"
-                    colorPalette="red"
-                    onClick={() => onDelete(voucher)}
-                  >
-                    <MdDelete />
-                  </IconButton>
+                {!voucher.sourceModule && (
+                  <>
+                    <IconButton
+                      variant="ghost"
+                      size="sm"
+                      colorPalette="blue"
+                      onClick={() => onEdit(voucher)}
+                    >
+                      <MdEdit />
+                    </IconButton>
+                    {(isSuperAdmin || isAdmin) && (
+                      <IconButton
+                        variant="ghost"
+                        size="sm"
+                        colorPalette="red"
+                        onClick={() => onDelete(voucher)}
+                      >
+                        <MdDelete />
+                      </IconButton>
+                    )}
+                  </>
                 )}
               </HStack>
             </Table.Cell>

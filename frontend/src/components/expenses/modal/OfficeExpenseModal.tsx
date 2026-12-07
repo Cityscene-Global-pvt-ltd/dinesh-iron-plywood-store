@@ -17,6 +17,8 @@ import { CustomModal } from "@/components/ui/CustomModal";
 import { useState, useEffect } from "react";
 import { toast } from "@/utils/toast";
 import { getISTDateString } from "@/utils/dateUtils";
+import { BankAccountSelect, isBankPaymentMode } from "@/components/ui/BankAccountSelect";
+import { useSystemSettings } from "@/hooks/useSystemSettings";
 
 export const OfficeExpenseModal = ({
   isOpen,
@@ -25,11 +27,13 @@ export const OfficeExpenseModal = ({
   expense,
   mode: initialMode = "add",
 }: any) => {
+  const { bankList } = useSystemSettings();
   const [formData, setFormData] = useState({
     category: "",
     customCategory: "",
     amount: "",
     method: "CASH",
+    bankName: "",
     remarks: "",
     date: getISTDateString(new Date()) || "",
   });
@@ -60,6 +64,7 @@ export const OfficeExpenseModal = ({
         customCategory: isCustom ? expense.category : "",
         amount: expense.amount.toString(),
         method: expense.method || "CASH",
+        bankName: expense.bankName || expense.bank_name || "",
         remarks: expense.remarks || "",
         date: getISTDateString(expense.date) || "",
       });
@@ -69,6 +74,7 @@ export const OfficeExpenseModal = ({
         customCategory: "",
         amount: "",
         method: "CASH",
+        bankName: "",
         remarks: "",
         date: getISTDateString(new Date()) || "",
       });
@@ -120,8 +126,20 @@ export const OfficeExpenseModal = ({
       return;
     }
 
+    if (
+      isBankPaymentMode(formData.method) &&
+      bankList.length > 0 &&
+      !formData.bankName
+    ) {
+      toast.error("Please select a Bank Account");
+      return;
+    }
+
     const payload = {
       ...formData,
+      bankName: isBankPaymentMode(formData.method)
+        ? formData.bankName || null
+        : null,
       category: finalCategory,
       expenseType: "OFFICE",
     };
@@ -222,14 +240,23 @@ export const OfficeExpenseModal = ({
               collection={methodCollection}
               value={[formData.method]}
               disabled={isView}
-              onValueChange={(e) =>
-                e.value[0] && setFormData({ ...formData, method: e.value[0] })
-              }
+              onValueChange={(e) => {
+                if (e.value[0]) {
+                  const nextMethod = e.value[0];
+                  setFormData({
+                    ...formData,
+                    method: nextMethod,
+                    bankName: isBankPaymentMode(nextMethod)
+                      ? formData.bankName
+                      : "",
+                  });
+                }
+              }}
             >
               <SelectTrigger>
                 <SelectValueText placeholder="Select method" />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent portalled={false}>
                 {methodCollection.items.map((m) => (
                   <SelectItem key={m.value} item={m}>
                     {m.label}
@@ -239,6 +266,15 @@ export const OfficeExpenseModal = ({
             </SelectRoot>
           </Field.Root>
         </Grid>
+
+        {isBankPaymentMode(formData.method) && (
+          <BankAccountSelect
+            value={formData.bankName}
+            onChange={(val) => setFormData({ ...formData, bankName: val })}
+            disabled={isView}
+            size="md"
+          />
+        )}
 
         <Field.Root disabled={isView}>
           <Field.Label fontWeight="bold">Remarks</Field.Label>

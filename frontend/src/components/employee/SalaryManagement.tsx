@@ -13,6 +13,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { useGetSalarySummaryQuery, usePaySalaryMutation } from "@/store/apiSlice";
 import { toast } from "@/utils/toast";
+import { BankAccountSelect, isBankPaymentMode } from "@/components/ui/BankAccountSelect";
+import { useSystemSettings } from "@/hooks/useSystemSettings";
 
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -20,6 +22,7 @@ const MONTHS = [
 ];
 
 export const SalaryManagement = () => {
+  const { bankList } = useSystemSettings();
   const today = new Date();
   const [selectedMonth, setSelectedMonth] = useState(today.getMonth() + 1); // 1-12
   const [selectedYear, setSelectedYear] = useState(today.getFullYear());
@@ -32,6 +35,7 @@ export const SalaryManagement = () => {
     employee: any;
     amount: string;
     method: string;
+    bankName: string;
     remarks: string;
   } | null>(null);
 
@@ -46,6 +50,15 @@ export const SalaryManagement = () => {
       return;
     }
 
+    if (
+      isBankPaymentMode(paymentModal.method) &&
+      bankList.length > 0 &&
+      !paymentModal.bankName
+    ) {
+      toast.error("Please select a Bank Account");
+      return;
+    }
+
     try {
       await paySalary({
         employeeId: paymentModal.employee.employeeId,
@@ -53,6 +66,9 @@ export const SalaryManagement = () => {
         year: selectedYear,
         paymentAmount: amountNum,
         paymentMethod: paymentModal.method,
+        bankName: isBankPaymentMode(paymentModal.method)
+          ? paymentModal.bankName || null
+          : null,
         paymentRemarks: paymentModal.remarks
       }).unwrap();
       
@@ -161,6 +177,7 @@ export const SalaryManagement = () => {
                           employee: emp,
                           amount: balance.toString(),
                           method: "CASH",
+                          bankName: "",
                           remarks: `Salary for ${MONTHS[selectedMonth-1]} ${selectedYear}`
                         })}
                       >
@@ -213,14 +230,34 @@ export const SalaryManagement = () => {
                 <Text fontSize="sm" fontWeight="medium" mb={1}>Payment Method</Text>
                 <select 
                   value={paymentModal.method}
-                  onChange={(e) => setPaymentModal({...paymentModal, method: e.target.value})}
+                  onChange={(e) => {
+                    const nextMethod = e.target.value;
+                    setPaymentModal({
+                      ...paymentModal,
+                      method: nextMethod,
+                      bankName: isBankPaymentMode(nextMethod)
+                        ? paymentModal.bankName
+                        : "",
+                    });
+                  }}
                   style={{ width: '100%', padding: '8px', borderRadius: '4px', border: '1px solid #E2E8F0', backgroundColor: 'white' }}
                 >
                   <option value="CASH">Cash</option>
                   <option value="ONLINE">Online/UPI</option>
                   <option value="BANK">Bank Transfer</option>
+                  <option value="CARD">Card</option>
                 </select>
               </Box>
+
+              {isBankPaymentMode(paymentModal.method) && (
+                <BankAccountSelect
+                  value={paymentModal.bankName}
+                  onChange={(val) =>
+                    setPaymentModal({ ...paymentModal, bankName: val })
+                  }
+                  size="md"
+                />
+              )}
 
               <Box>
                 <Text fontSize="sm" fontWeight="medium" mb={1}>Remarks</Text>

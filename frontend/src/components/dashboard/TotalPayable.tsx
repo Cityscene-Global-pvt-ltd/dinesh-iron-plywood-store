@@ -72,6 +72,14 @@ const TotalPayable = () => {
           }
         });
       }
+
+      if (sid && (s.directSales || []).length > 0) {
+        const directPaid = (s.directSales || []).reduce(
+          (sum: number, ds: any) => sum + (Number(ds.amountPaid) || 0),
+          0,
+        );
+        supplierMap[sid].pendingBalance -= directPaid;
+      }
     });
 
     return Object.values(supplierMap)

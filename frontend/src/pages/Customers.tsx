@@ -8,13 +8,13 @@ import {
   Flex,
   Text,
 } from "@chakra-ui/react";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { CustomerTable } from "@/components/customers/CustomerTable";
 import { CustomerModal } from "@/components/customers/modal/CustomerModal";
 import { HistoryModal } from "@/components/customers/modal/HistoryModal";
 import { MergeCustomerModal } from "@/components/customers/modal/MergeCustomerModal";
-import { MdAdd, MdOutlineDownload, MdPeople, MdMerge } from "react-icons/md";
+import { MdAdd, MdOutlineDownload, MdOutlineUpload, MdPeople, MdMerge } from "react-icons/md";
 import { useAuth } from "@/hooks/useAuth";
 import { ModalMode } from "@/types/inventory";
 import { Customer } from "@/types/customer";
@@ -26,13 +26,14 @@ import {
   useGetSalesQuery,
   useGetVouchersQuery,
   useGetReturnsQuery,
+  useUploadCustomersMutation,
 } from "@/store/apiSlice";
 import { toast } from "@/utils/toast";
 import { CustomDeleteDialog } from "@/components/ui/CustomDeleteDialog";
 import SearchBar from "@/components/ui/SearchBar";
 import { handleExport } from "@/utils/export";
 import { useSystemSettings } from "@/hooks/useSystemSettings";
-import { transformCustomerData } from "@/exportConfigs/customerExport";
+import { transformCustomerData, customerTemplate } from "@/exportConfigs/customerExport";
 
 const CustomerPage = () => {
   const { exportFormat } = useSystemSettings();
@@ -57,6 +58,9 @@ const CustomerPage = () => {
   const [updateCustomer] = useUpdateCustomerMutation();
   const [deleteCustomer, { isLoading: isDeleting }] =
     useDeleteCustomerMutation();
+  const [uploadCustomers, { isLoading: isImporting }] =
+    useUploadCustomersMutation();
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -168,6 +172,25 @@ const CustomerPage = () => {
     handleExport(data, exportFormat, "Customer List");
   };
 
+  const handleDownloadTemplate = () => {
+    handleExport(customerTemplate, "xlsx", "Customers_Import_Template");
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const formData = new FormData();
+    formData.append("file", file);
+    try {
+      const res = await uploadCustomers(formData).unwrap();
+      toast.success(res?.message || "Customers imported successfully!");
+    } catch (err: any) {
+      toast.error(err?.data?.message || "Import failed!");
+    } finally {
+      e.target.value = "";
+    }
+  };
+
   return (
     <Box w="full" p={6} bg="bg.canvas" minH="100vh">
       <Flex
@@ -239,17 +262,43 @@ const CustomerPage = () => {
         </HStack>
       </Flex>
 
-      <HStack gap="4" width="full" mb={4}>
-        <Box flex="1">
+      <HStack gap="4" width="full" mb={4} wrap="wrap">
+        <Box flex="1" minW="220px">
           <SearchBar
             placeholder="Search by name, mobile, email & GST..."
             value={searchQuery}
             onChange={setSearchQuery}
           />
         </Box>
-        <Button variant="outline" color="brand.500" onClick={handleExportExcel}>
-          <MdOutlineDownload size="20px" /> Export
-        </Button>
+        <HStack gap={2}>
+          <input
+            type="file"
+            ref={fileInputRef}
+            style={{ display: "none" }}
+            accept=".xlsx, .xls, .csv, .json"
+            onChange={handleImportFile}
+          />
+          <Button
+            variant="outline"
+            color="brand.600"
+            fontSize="sm"
+            onClick={handleDownloadTemplate}
+          >
+            Download Template
+          </Button>
+          <Button
+            variant="outline"
+            color="brand.600"
+            onClick={() => fileInputRef.current?.click()}
+            loading={isImporting}
+            loadingText="Importing..."
+          >
+            <MdOutlineUpload size="20px" /> Import
+          </Button>
+          <Button variant="outline" color="brand.500" onClick={handleExportExcel}>
+            <MdOutlineDownload size="20px" /> Export
+          </Button>
+        </HStack>
       </HStack>
 
       <CustomerTable

@@ -24,8 +24,8 @@ export const createNewProduct = async (data, creator, user) => {
 
   const formattedData = {
     id,
-    hsn: data.hsn.trim().toUpperCase(),
-    name: data.name.toLowerCase().trim(),
+    hsn: String(data.hsn || "").trim().toUpperCase(),
+    name: String(data.name || "").toLowerCase().trim(),
     category: data.category || null,
     type: data.type || null,
     inventoryType: data.inventoryType || "PAKKA",
@@ -79,8 +79,8 @@ export const modifyProduct = async (id, data, user) => {
   if (!oldProduct) throw new Error("PRODUCT_NOT_FOUND");
 
   const formattedData = {
-    hsn: data.hsn.trim().toUpperCase(),
-    name: data.name.toLowerCase().trim(),
+    hsn: String(data.hsn || "").trim().toUpperCase(),
+    name: String(data.name || "").toLowerCase().trim(),
     category: data.category || null,
     type: data.type || null,
     inventoryType: data.inventoryType || "PAKKA",

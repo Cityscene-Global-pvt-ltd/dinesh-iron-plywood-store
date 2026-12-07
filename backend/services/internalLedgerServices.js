@@ -26,10 +26,13 @@ export const processPayment = async (paymentData, user) => {
     throw new Error("Invalid payment data provided");
   }
 
-  const result = await ledgerRepository.addPaymentRecord(paymentData);
+  const result = await ledgerRepository.addPaymentRecord({
+    ...paymentData,
+    userId: user?.id || user?.userId || "ADMIN",
+  });
   const paymentId = result.id;
 
-  emitGlobalUpdate(["InternalLedger"]);
+  emitGlobalUpdate(["InternalLedger", "Accounting"]);
 
   const targets = [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }];
 
@@ -59,7 +62,7 @@ export const removePayment = async (paymentId, ledgerId, user) => {
 
   await removeRelatedNotifications(paymentId, "internal_ledger_payment");
 
-  emitGlobalUpdate(["InternalLedger"]);
+  emitGlobalUpdate(["InternalLedger", "Accounting"]);
 
   const targets = [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }];
 

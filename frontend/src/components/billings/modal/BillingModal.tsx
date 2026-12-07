@@ -11,16 +11,8 @@ import {
   Heading,
   SimpleGrid,
   Separator,
-  createListCollection,
   IconButton,
 } from "@chakra-ui/react";
-import {
-  SelectRoot,
-  SelectTrigger,
-  SelectValueText,
-  SelectContent,
-  SelectItem,
-} from "@/components/ui/select";
 import { CustomModal } from "@/components/ui/CustomModal";
 import { useState } from "react";
 import { Sale } from "@/types/sales";
@@ -35,7 +27,18 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import { MdDelete } from "react-icons/md";
 import { CustomDeleteDialog } from "@/components/ui/CustomDeleteDialog";
-import { useDeleteReturnMutation } from "@/store/apiSlice";
+import {
+  useDeleteReturnMutation,
+  useGetSuppliersQuery,
+} from "@/store/apiSlice";
+import { useSystemSettings } from "@/hooks/useSystemSettings";
+import { SalePaymentSplitsEditor } from "@/components/sales/SalePaymentSplitsEditor";
+import {
+  PaymentSplitItem,
+  createEmptyPaymentSplit,
+  toPaymentSplitPayload,
+  validatePaymentSplits,
+} from "@/utils/paymentSplits";
 
 interface Props {
   isOpen: boolean;
@@ -60,75 +63,45 @@ export const BillingModal = ({
   const [deleteReturnMutation, { isLoading: isDeletingReturn }] =
     useDeleteReturnMutation();
 
+  const { bankList } = useSystemSettings();
+  const { data: allSuppliers = [] } = useGetSuppliersQuery();
   const [showPaymentForm, setShowPaymentForm] = useState(false);
-  const [newPayment, setNewPayment] = useState({
-    amount: "",
-    mode: "CASH",
-    ref: "",
-    date: getISTDateString(new Date()),
-  });
+  const [paymentDate, setPaymentDate] = useState(getISTDateString(new Date()));
+  const [paymentSplits, setPaymentSplits] = useState<PaymentSplitItem[]>([
+    createEmptyPaymentSplit(),
+  ]);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [deleteReturnTargetId, setDeleteReturnTargetId] = useState<string | null>(null);
   const [currentMode, setCurrentMode] = useState(initialMode);
 
   const isReadOnly = currentMode === "view";
 
-  const paymentMethods = createListCollection({
-    items: [
-      { label: "Cash", value: "CASH" },
-      { label: "UPI", value: "UPI" },
-      { label: "Bank Transfer", value: "BANK_TRANSFER" },
-      { label: "Cheque", value: "CHEQUE" },
-    ],
-  });
-
   if (!bill) return null;
 
-  const handleNewPaymentChange = (value: string) => {
-    const numericValue = parseFloat(value) || 0;
-    if (numericValue < 0) return;
-
-    if (numericValue > Number(bill.balance)) {
-      toast.warning("Payment cannot exceed outstanding balance");
-      return;
-    }
-
-    setNewPayment({ ...newPayment, amount: value });
-  };
-
   const handlePaymentSave = async () => {
-    if (!newPayment.amount || Number(newPayment.amount) <= 0) {
-      toast.error("Invalid Amount");
-      return;
-    }
-
-    if (Number(newPayment.amount) > Number(bill?.balance)) {
-      toast.error("Amount balance se zyada hai");
-      return;
-    }
-
-    if (newPayment.mode !== "CASH" && !newPayment.ref.trim()) {
-      toast.error("Reference Number required hai");
+    const err = validatePaymentSplits(
+      paymentSplits,
+      Number(bill?.balance) || 0,
+      bankList,
+      true,
+    );
+    if (err) {
+      toast.error(err);
       return;
     }
 
     try {
       await updateSalePayment({
         id: bill.id,
-        amount: Number(newPayment.amount),
-        paymentMode: newPayment.mode,
-        referenceNumber: newPayment.ref,
-        paymentDate: newPayment.date,
+        paymentDate,
+        payments: toPaymentSplitPayload(paymentSplits, paymentDate),
       }).unwrap();
 
       toast.success("Payment Added");
       setShowPaymentForm(false);
-      setNewPayment({
-        amount: "",
-        mode: "CASH",
-        ref: "",
-        date: getISTDateString(new Date()),
-      });
+      const today = getISTDateString(new Date());
+      setPaymentDate(today);
+      setPaymentSplits([createEmptyPaymentSplit()]);
       onClose();
     } catch (err: any) {
       toast.error(err?.data?.message || "Payment Failed");
@@ -310,10 +283,15 @@ export const BillingModal = ({
             renderRow={(item: any, idx: number) => (
               <Table.Row key={idx} _hover={{ bg: "brand.50/50" }}>
                 <Table.Cell py={3}>
-                  {item.name}
+                  <Text fontWeight="medium">{item.name}</Text>
                   <Text fontSize="xs" color="gray.500">
                     HSN: {item.hsn}
                   </Text>
+                  {item.description && (
+                    <Text fontSize="xs" color="gray.600" mt={0.5} whiteSpace="pre-wrap">
+                      {item.description}
+                    </Text>
+                  )}
                 </Table.Cell>
                 <Table.Cell textAlign="center">
                   {item.qty} {item.selectedUnit || item.unit || ""}
@@ -506,11 +484,22 @@ export const BillingModal = ({
                     borderColor="gray.100"
                   >
                     <VStack align="start" gap={0}>
-                      <Text fontSize="xs" fontWeight="bold">
-                        {formatDate(p.paymentDate)}
-                      </Text>
+                      <HStack gap={2}>
+                        <Text fontSize="xs" fontWeight="bold">
+                          {formatDate(p.paymentDate)}
+                        </Text>
+                        {p.recipientType === "SUPPLIER" && (
+                          <Badge size="xs" colorPalette="purple" variant="solid">
+                            Supplier: {p.supplierName || "Direct"}
+                          </Badge>
+                        )}
+                      </HStack>
                       <Text fontSize="2xs" color="gray.500">
-                        {p.paymentMode} - {p.referenceNumber}
+                        {p.paymentMode}
+                        {p.recipientType !== "SUPPLIER" && p.bankName
+                          ? ` (${p.bankName})`
+                          : ""}{" "}
+                        - {p.referenceNumber}
                       </Text>
                     </VStack>
                     <HStack gap={3}>
@@ -601,81 +590,28 @@ export const BillingModal = ({
                   borderColor="blue.200"
                   shadow="sm"
                 >
-                  <SimpleGrid columns={2} gap={4} mb={4}>
-                    <Box>
+                  <VStack align="stretch" gap={3} mb={4}>
+                    <Box maxW="220px">
                       <Text fontSize="2xs" fontWeight="bold" mb={1}>
-                        DATE
+                        PAYMENT DATE
                       </Text>
                       <Input
                         size="sm"
                         type="date"
-                        value={newPayment.date}
-                        onChange={(e) =>
-                          setNewPayment({ ...newPayment, date: e.target.value })
-                        }
+                        value={paymentDate}
+                        onChange={(e) => setPaymentDate(e.target.value)}
                       />
                     </Box>
-                    <Box>
-                      <Text fontSize="2xs" fontWeight="bold" mb={1}>
-                        AMOUNT
-                      </Text>
-                      <Input
-                        size="sm"
-                        type="number"
-                        value={
-                          Number(newPayment.amount) === 0
-                            ? ""
-                            : newPayment.amount
-                        }
-                        onChange={(e) => handleNewPaymentChange(e.target.value)}
-                        min={0}
-                        onWheel={(e) => (e.target as HTMLInputElement).blur()}
-                        onKeyDown={(e) =>
-                          ["e", "E", "+", "-"].includes(e.key) &&
-                          e.preventDefault()
-                        }
-                      />
-                    </Box>
-                    <Box>
-                      <Text fontSize="2xs" fontWeight="bold" mb={1}>
-                        MODE
-                      </Text>
-                      <SelectRoot
-                        size="sm"
-                        collection={paymentMethods}
-                        value={[newPayment.mode]}
-                        onValueChange={(e) => {
-                          if (e.value[0]) {
-                            setNewPayment({ ...newPayment, mode: e.value[0] });
-                          }
-                        }}
-                      >
-                        <SelectTrigger bg="white">
-                          <SelectValueText />
-                        </SelectTrigger>
-                        <SelectContent portalled={false}>
-                          {paymentMethods.items.map((m) => (
-                            <SelectItem item={m} key={m.value}>
-                              {m.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </SelectRoot>
-                    </Box>
-                    <Box>
-                      <Text fontSize="2xs" fontWeight="bold" mb={1}>
-                        REF NO.
-                      </Text>
-                      <Input
-                        size="sm"
-                        placeholder="UTR / Ref No."
-                        value={newPayment.ref}
-                        onChange={(e) =>
-                          setNewPayment({ ...newPayment, ref: e.target.value })
-                        }
-                      />
-                    </Box>
-                  </SimpleGrid>
+                    <SalePaymentSplitsEditor
+                      splits={paymentSplits}
+                      onChange={setPaymentSplits}
+                      suppliers={allSuppliers || []}
+                      maxTotal={Number(bill?.balance) || 0}
+                      maxSplits={10}
+                      addButtonLabel="+ Add Another Split"
+                      defaultDate={paymentDate}
+                    />
+                  </VStack>
                   <HStack justify="flex-end">
                     <Button
                       size="xs"

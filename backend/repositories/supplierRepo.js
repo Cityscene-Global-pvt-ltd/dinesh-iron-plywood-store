@@ -1,5 +1,11 @@
 import db from "../config/db.js";
 import { v4 as uuidv4 } from "uuid";
+import {
+  assertBankIfConfigured,
+  deleteAutoBankVoucherTx,
+  deleteAutoBankVouchersByIdsTx,
+  upsertAutoBankVoucherTx,
+} from "../utils/bankVoucherSync.js";
 
 export const getSuppliersData = async (canShowAll) => {
   const [suppliers] = await db.query(
@@ -28,10 +34,49 @@ export const getSuppliersData = async (canShowAll) => {
   );
 
   const [directSales] = await db.query(
-    `SELECT id, invoice_number, customer_name, customer_mobile, sale_date, sale_type, total_amount, amount_paid, balance, payment_status, supplier_id
-     FROM sales
-     WHERE supplier_id IS NOT NULL
-     AND ${canShowAll ? "1=1" : "sale_type = 'PAKKA'"}
+    `SELECT
+       sp.id AS payment_id,
+       s.id AS id,
+       s.invoice_number,
+       s.customer_name,
+       s.customer_mobile,
+       sp.payment_date AS sale_date,
+       s.sale_type,
+       s.total_amount,
+       sp.amount AS amount_paid,
+       sp.payment_mode,
+       sp.reference_number,
+       s.balance,
+       s.payment_status,
+       sp.supplier_id
+     FROM sales_payments sp
+     JOIN sales s ON sp.sale_id = s.id
+     WHERE sp.recipient_type = 'SUPPLIER'
+       AND sp.supplier_id IS NOT NULL
+       AND ${canShowAll ? "1=1" : "s.sale_type = 'PAKKA'"}
+     UNION ALL
+     SELECT
+       NULL AS payment_id,
+       s.id AS id,
+       s.invoice_number,
+       s.customer_name,
+       s.customer_mobile,
+       s.sale_date AS sale_date,
+       s.sale_type,
+       s.total_amount,
+       s.amount_paid AS amount_paid,
+       NULL AS payment_mode,
+       NULL AS reference_number,
+       s.balance,
+       s.payment_status,
+       s.supplier_id
+     FROM sales s
+     WHERE s.supplier_id IS NOT NULL
+       AND NOT EXISTS (
+         SELECT 1 FROM sales_payments sp2
+         WHERE sp2.sale_id = s.id AND sp2.recipient_type = 'SUPPLIER'
+       )
+       AND ${canShowAll ? "1=1" : "s.sale_type = 'PAKKA'"}
      ORDER BY sale_date DESC`,
   );
 
@@ -123,6 +168,16 @@ export const deleteSupplierFromDB = async (id) => {
     if (ledgerEntries.length > 0) {
       const ledgerIds = ledgerEntries.map((l) => l.id);
 
+      const [intPayRows] = await connection.query(
+        "SELECT id FROM internal_payments WHERE ledger_id IN (?)",
+        [ledgerIds],
+      );
+      await deleteAutoBankVouchersByIdsTx(
+        connection,
+        "INTERNAL_PAYMENT",
+        intPayRows.map((p) => p.id),
+      );
+
       await connection.query(
         "DELETE FROM internal_payments WHERE ledger_id IN (?)",
         [ledgerIds],
@@ -132,6 +187,16 @@ export const deleteSupplierFromDB = async (id) => {
         ledgerIds,
       ]);
     }
+
+    const [supPayRows] = await connection.query(
+      "SELECT id FROM supplier_payments WHERE supplier_id = ?",
+      [id],
+    );
+    await deleteAutoBankVouchersByIdsTx(
+      connection,
+      "SUPPLIER_PAYMENT",
+      supPayRows.map((p) => p.id),
+    );
 
     await connection.query(
       "DELETE FROM supplier_payments WHERE supplier_id = ?",
@@ -499,21 +564,43 @@ export const insertSupplierBillTx = async (
     }
 
     if (Number(paymentData.amount) > 0) {
+      await assertBankIfConfigured(
+        connection,
+        paymentData.method,
+        paymentData.bankName,
+        paymentData.amount,
+      );
+      const paymentId = uuidv4();
       await connection.query(
         `INSERT INTO supplier_payments (
-          id, supplier_id, bill_id, amount, method, payment_date, reference_number, created_by
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          id, supplier_id, bill_id, amount, method, bank_name, payment_date, reference_number, created_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          uuidv4(),
+          paymentId,
           billData.supplierId,
           billData.id,
           paymentData.amount,
           paymentData.method,
+          paymentData.bankName || null,
           billData.billDate,
           paymentData.reference,
           billData.created_by,
         ],
       );
+      await upsertAutoBankVoucherTx(connection, {
+        sourceModule: "SUPPLIER_PAYMENT",
+        sourceId: paymentId,
+        bankName: paymentData.bankName,
+        date: billData.billDate,
+        voucherType: "PURCHASE_PAYMENT",
+        transactionSide: "DEBIT",
+        amount: paymentData.amount,
+        paymentMode: paymentData.method,
+        referenceNo: paymentData.reference,
+        particulars: `Purchase Bill ${billData.billNumber} - ${paymentData.supplierName || "Supplier"}`,
+        narration: `Initial payment for purchase bill ${billData.billNumber}`,
+        userId: billData.created_by,
+      });
     }
     if (Number(billData.discount) > 0) {
       await connection.query(
@@ -553,20 +640,27 @@ export const addBillPaymentTx = async (data) => {
   try {
     await connection.beginTransaction();
 
+    await assertBankIfConfigured(
+      connection,
+      data.method,
+      data.bankName,
+      data.amount,
+    );
+
     await connection.query(
       `INSERT INTO supplier_payments 
-      (id, bill_id, supplier_id, amount, method, payment_date, reference_number, created_by, created_at) 
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+      (id, bill_id, supplier_id, amount, method, bank_name, payment_date, reference_number, created_by, created_at) 
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
       [
         data.paymentId,
         data.billId,
         data.supplierId,
         data.amount,
         data.method,
+        data.bankName || null,
         data.paymentDate,
-        data.referenceNumber,
-        data.remarks,
-        data.creator,
+        data.referenceNumber || null,
+        data.creator || null,
       ],
     );
 
@@ -577,6 +671,31 @@ export const addBillPaymentTx = async (data) => {
        WHERE id = ?`,
       [data.amount, data.amount, data.billId],
     );
+
+    const [infoRows] = await connection.query(
+      `SELECT s.name as supplier_name, sb.bill_number 
+       FROM suppliers s 
+       LEFT JOIN supplier_bills sb ON sb.id = ? 
+       WHERE s.id = ? LIMIT 1`,
+      [data.billId, data.supplierId],
+    );
+    const supName = infoRows[0]?.supplier_name || "Supplier";
+    const billNum = infoRows[0]?.bill_number || data.billId;
+
+    await upsertAutoBankVoucherTx(connection, {
+      sourceModule: "SUPPLIER_PAYMENT",
+      sourceId: data.paymentId,
+      bankName: data.bankName,
+      date: data.paymentDate,
+      voucherType: "PURCHASE_PAYMENT",
+      transactionSide: "DEBIT",
+      amount: data.amount,
+      paymentMode: data.method,
+      referenceNo: data.referenceNumber,
+      particulars: `Supplier Payment - ${supName} (Bill ${billNum})`,
+      narration: data.remarks || `Payment for supplier bill ${billNum}`,
+      userId: data.creator,
+    });
 
     await connection.commit();
   } catch (error) {
@@ -593,6 +712,8 @@ export const deleteBillPaymentTx = async (id, billId, amount) => {
     await connection.beginTransaction();
 
     await connection.query(`DELETE FROM supplier_payments WHERE id = ?`, [id]);
+
+    await deleteAutoBankVoucherTx(connection, "SUPPLIER_PAYMENT", id);
 
     await connection.query(
       `UPDATE supplier_bills 
@@ -617,4 +738,27 @@ export const getPaymentByIdDB = async (id) => {
     [id],
   );
   return rows[0];
+};
+
+export const getExistingSupplierKeysDB = async () => {
+  const [rows] = await db.query(
+    `SELECT name, mobile FROM suppliers`,
+  );
+  return rows;
+};
+
+export const bulkInsertSuppliersDB = async (dataArray) => {
+  const query = `
+    INSERT INTO suppliers (
+      id, name, email, mobile, address, opening_balance, gstNumber, pan, created_by, created_at, updated_at
+    ) VALUES ?
+  `;
+  let totalAffected = 0;
+  const chunkSize = 500;
+  for (let i = 0; i < dataArray.length; i += chunkSize) {
+    const chunk = dataArray.slice(i, i + chunkSize);
+    const [result] = await db.query(query, [chunk]);
+    totalAffected += result.affectedRows;
+  }
+  return totalAffected;
 };

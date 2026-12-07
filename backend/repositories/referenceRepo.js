@@ -1,4 +1,9 @@
 import db from "../config/db.js";
+import {
+  assertBankIfConfigured,
+  deleteAutoBankVoucherTx,
+  upsertAutoBankVoucherTx,
+} from "../utils/bankVoucherSync.js";
 
 export const fetchAllReferencesDB = async () => {
   const [rows] = await db.query(
@@ -87,23 +92,46 @@ export const redeemReferencePointsTx = async (redemptionData) => {
       throw new Error(`INSUFFICIENT_POINTS: Available points are ${availablePoints}, requested ${redemptionData.points}`);
     }
 
+    await assertBankIfConfigured(
+      connection,
+      redemptionData.paymentMode || "CASH",
+      redemptionData.bankName,
+      redemptionData.amount,
+    );
+
     await connection.query(
       `INSERT INTO reference_redemptions (
-        id, reference_id, points, amount, payment_mode, reference_no, 
+        id, reference_id, points, amount, payment_mode, bank_name, reference_no, 
         notes, redemption_date, created_by, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
       [
         redemptionData.id,
         redemptionData.referenceId,
         redemptionData.points,
         redemptionData.amount,
         redemptionData.paymentMode || "CASH",
+        redemptionData.bankName || null,
         redemptionData.referenceNo || null,
         redemptionData.notes || null,
         redemptionData.redemptionDate,
         redemptionData.createdBy || null,
       ],
     );
+
+    await upsertAutoBankVoucherTx(connection, {
+      sourceModule: "REFERENCE_REDEMPTION",
+      sourceId: redemptionData.id,
+      bankName: redemptionData.bankName,
+      date: redemptionData.redemptionDate,
+      voucherType: "EXPENSE",
+      transactionSide: "DEBIT",
+      amount: redemptionData.amount,
+      paymentMode: redemptionData.paymentMode || "CASH",
+      referenceNo: redemptionData.referenceNo,
+      particulars: `Reference Redemption - ${ref.name}`,
+      narration: redemptionData.notes || `Redeemed ${redemptionData.points} points`,
+      userId: redemptionData.userId,
+    });
 
     const updatedRedeemedPoints = alreadyRedeemed + Number(redemptionData.points);
     await connection.query(
@@ -176,6 +204,8 @@ export const deleteRedemptionTx = async (redemptionId) => {
       [redemptionId],
     );
 
+    await deleteAutoBankVoucherTx(connection, "REFERENCE_REDEMPTION", redemptionId);
+
     await connection.commit();
     return redemption;
   } catch (error) {
@@ -184,4 +214,28 @@ export const deleteRedemptionTx = async (redemptionId) => {
   } finally {
     connection.release();
   }
+};
+
+export const getExistingReferenceKeysDB = async () => {
+  const [rows] = await db.query(
+    `SELECT reference_number, mobile FROM \`references\``,
+  );
+  return rows;
+};
+
+export const bulkInsertReferencesDB = async (dataArray) => {
+  const query = `
+    INSERT INTO \`references\` (
+      id, reference_number, name, email, mobile, address,
+      points, redeemed_points, status, remarks, created_by, created_at, updated_at
+    ) VALUES ?
+  `;
+  let totalAffected = 0;
+  const chunkSize = 500;
+  for (let i = 0; i < dataArray.length; i += chunkSize) {
+    const chunk = dataArray.slice(i, i + chunkSize);
+    const [result] = await db.query(query, [chunk]);
+    totalAffected += result.affectedRows;
+  }
+  return totalAffected;
 };

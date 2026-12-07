@@ -206,7 +206,7 @@ export const AccountingVoucherModal = ({
       }
       width="xl"
       mode={currentMode}
-      onEditClick={() => setCurrentMode("edit")}
+      onEditClick={initialData?.sourceModule ? undefined : () => setCurrentMode("edit")}
     >
       <Stack gap={6}>
         <Flex justify="center" p={1} bg="gray.100" borderRadius="lg">

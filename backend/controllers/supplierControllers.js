@@ -173,12 +173,15 @@ export const addSupplierBill = async (req, res) => {
 export const addBillPayment = async (req, res) => {
   try {
     const user = req.user;
-    const creator = user?.id || "";
+    const creator = user?.id || user?.userId || "";
     await supplierService.processBillPayment(req.body, creator, user);
     res.status(201).json({ message: "Payment added successfully" });
   } catch (error) {
     console.log(error);
-    res.status(500).json({ message: "Failed to add payment" });
+    const isValidation = error.message?.startsWith("BANK_ACCOUNT_REQUIRED");
+    res
+      .status(isValidation ? 400 : 500)
+      .json({ message: error.message || "Failed to add payment" });
   }
 };
 
@@ -193,5 +196,35 @@ export const deleteBillPayment = async (req, res) => {
       return res.status(404).json({ message: "Payment entry not found" });
     console.log(error);
     res.status(500).json({ message: "Failed to delete payment" });
+  }
+};
+
+export const importSuppliersController = async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: "No file uploaded" });
+    }
+    const result = await supplierService.bulkImportSuppliers(req.file, req.user);
+    return res.status(200).json({
+      success: true,
+      message: `Successfully imported ${result.affectedRows} suppliers${result.skippedDuplicates ? ` (${result.skippedDuplicates} duplicates skipped)` : ""}`,
+      ...result,
+    });
+  } catch (error) {
+    console.error("Bulk supplier import error:", error);
+    const badRequestErrors = [
+      "EMPTY_FILE",
+      "FILE_NOT_FOUND",
+      "UNSUPPORTED_FILE_FORMAT",
+      "NO_VALID_ROWS",
+      "ALL_DUPLICATES",
+    ];
+    const msg =
+      error.message === "ALL_DUPLICATES"
+        ? "All rows in the file already exist in Suppliers."
+        : error.message || "Internal Server Error";
+    return res
+      .status(badRequestErrors.includes(error.message) ? 400 : 500)
+      .json({ success: false, message: msg });
   }
 };

@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
 import {
   Box,
   Heading,
@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import {
   MdAdd,
   MdOutlineDownload,
+  MdOutlineUpload,
   MdPeopleOutline,
   MdCardGiftcard,
   MdStars,
@@ -32,6 +33,7 @@ import {
   useGetReferencesQuery,
   useUpdateReferenceMutation,
   useGetAllRedemptionsQuery,
+  useUploadReferencesMutation,
 } from "@/store/apiSlice";
 import { CustomDeleteDialog } from "@/components/ui/CustomDeleteDialog";
 import { toast } from "@/utils/toast";
@@ -39,6 +41,7 @@ import SearchBar from "@/components/ui/SearchBar";
 import {
   transformReferenceData,
   transformRedemptionData,
+  referenceTemplate,
 } from "@/exportConfigs/referenceExport";
 import { handleExport } from "@/utils/export";
 import { useSystemSettings } from "@/hooks/useSystemSettings";
@@ -54,6 +57,9 @@ export const References = () => {
   const [deleteReference, { isLoading: isDeleting }] =
     useDeleteReferenceMutation();
   const [updateReference] = useUpdateReferenceMutation();
+  const [uploadReferences, { isLoading: isImporting }] =
+    useUploadReferencesMutation();
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [activeTab, setActiveTab] = useState<string>("references");
   const [searchQuery, setSearchQuery] = useState("");
@@ -195,6 +201,25 @@ export const References = () => {
   const handleExportReferences = () => {
     const data = transformReferenceData(filteredReferences);
     handleExport(data, exportFormat, "References_List");
+  };
+
+  const handleDownloadTemplate = () => {
+    handleExport(referenceTemplate, "xlsx", "References_Import_Template");
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const formData = new FormData();
+    formData.append("file", file);
+    try {
+      const res = await uploadReferences(formData).unwrap();
+      toast.success(res?.message || "References imported successfully!");
+    } catch (err: any) {
+      toast.error(err?.data?.message || "Import failed!");
+    } finally {
+      e.target.value = "";
+    }
   };
 
   const handleExportRedemptions = () => {
@@ -385,21 +410,47 @@ export const References = () => {
           {/* Tab 1: References Directory */}
           <Tabs.Content value="references">
             <Stack gap={4}>
-              <HStack gap="4" width="full">
-                <Box flex="1">
+              <HStack gap="4" width="full" wrap="wrap">
+                <Box flex="1" minW="220px">
                   <SearchBar
                     placeholder="Search by name, mobile, reference number..."
                     value={searchQuery}
                     onChange={setSearchQuery}
                   />
                 </Box>
-                <Button
-                  variant="outline"
-                  color="brand.500"
-                  onClick={handleExportReferences}
-                >
-                  <MdOutlineDownload size="20px" /> Export
-                </Button>
+                <HStack gap={2}>
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    style={{ display: "none" }}
+                    accept=".xlsx, .xls, .csv, .json"
+                    onChange={handleImportFile}
+                  />
+                  <Button
+                    variant="outline"
+                    color="brand.600"
+                    fontSize="sm"
+                    onClick={handleDownloadTemplate}
+                  >
+                    Download Template
+                  </Button>
+                  <Button
+                    variant="outline"
+                    color="brand.600"
+                    onClick={() => fileInputRef.current?.click()}
+                    loading={isImporting}
+                    loadingText="Importing..."
+                  >
+                    <MdOutlineUpload size="20px" /> Import
+                  </Button>
+                  <Button
+                    variant="outline"
+                    color="brand.500"
+                    onClick={handleExportReferences}
+                  >
+                    <MdOutlineDownload size="20px" /> Export
+                  </Button>
+                </HStack>
               </HStack>
 
               <ReferenceTable

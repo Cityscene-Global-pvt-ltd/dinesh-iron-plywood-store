@@ -26,6 +26,7 @@ interface CustomModalProps {
   loading?: boolean;
   mode?: string;
   disableConfirm?: boolean;
+  closeOnInteractOutside?: boolean;
 }
 
 export const CustomModal = ({
@@ -40,6 +41,7 @@ export const CustomModal = ({
   loading,
   mode,
   disableConfirm,
+  closeOnInteractOutside,
 }: CustomModalProps) => {
   return (
     <DrawerRoot
@@ -49,7 +51,7 @@ export const CustomModal = ({
       placement="end"
       open={open}
       onOpenChange={onOpenChange}
-      closeOnInteractOutside={!loading}
+      closeOnInteractOutside={closeOnInteractOutside ?? !loading}
     >
       <DrawerBackdrop />
 

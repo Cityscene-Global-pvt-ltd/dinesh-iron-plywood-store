@@ -101,3 +101,15 @@ export const transformSupplierData = (suppliers: Supplier[]) => {
 
   return excelData;
 };
+
+export const supplierTemplate = [
+  {
+    Name: "Sample Supplier",
+    Mobile: "9876543210",
+    Email: "supplier@example.com",
+    "GST Number": "22AAAAA0000A1Z5",
+    PAN: "AAAAA0000A",
+    Address: "Industrial Area, Phase 1",
+    "Opening Balance": 0,
+  },
+];

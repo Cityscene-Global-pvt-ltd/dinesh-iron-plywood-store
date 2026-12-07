@@ -47,6 +47,8 @@ import {
   useDeleteInternalLedgerPaymentMutation,
 } from "@/store/apiSlice";
 import { handleExport } from "@/utils/export";
+import { BankAccountSelect, isBankPaymentMode } from "@/components/ui/BankAccountSelect";
+import { useSystemSettings } from "@/hooks/useSystemSettings";
 
 const paymentModes = createListCollection({
   items: [
@@ -66,6 +68,7 @@ export const SupplierLedgerModal = ({
 }: any) => {
   const [paymentToDelete, setPaymentToDelete] = useState<string | null>(null);
   const navigate = useNavigate();
+  const { bankList } = useSystemSettings();
   const [addPayment, { isLoading: isSubmitting }] =
     useAddInternalLedgerPaymentMutation();
 
@@ -78,6 +81,7 @@ export const SupplierLedgerModal = ({
     amount: "",
     paymentDate: getISTDateString(new Date()),
     paymentMode: "CASH",
+    bankName: "",
     referenceNumber: "",
   });
 
@@ -124,12 +128,24 @@ export const SupplierLedgerModal = ({
       return;
     }
 
+    if (
+      isBankPaymentMode(formData.paymentMode) &&
+      bankList.length > 0 &&
+      !formData.bankName
+    ) {
+      toast.error("Please select a Bank Account");
+      return;
+    }
+
     try {
       const payload = {
         ledgerId: record.id,
         amount: Number(formData.amount),
         paymentDate: formData.paymentDate,
         paymentMode: formData.paymentMode,
+        bankName: isBankPaymentMode(formData.paymentMode)
+          ? formData.bankName || null
+          : null,
         referenceNumber: formData.referenceNumber,
       };
 
@@ -141,6 +157,7 @@ export const SupplierLedgerModal = ({
         amount: "",
         paymentDate: getISTDateString(new Date()),
         paymentMode: "CASH",
+        bankName: "",
         referenceNumber: "",
       });
 
@@ -302,14 +319,21 @@ export const SupplierLedgerModal = ({
                   value={[formData.paymentMode]}
                   onValueChange={(e) => {
                     if (e.value[0]) {
-                      setFormData({ ...formData, paymentMode: e.value[0] });
+                      const nextMode = e.value[0];
+                      setFormData({
+                        ...formData,
+                        paymentMode: nextMode,
+                        bankName: isBankPaymentMode(nextMode)
+                          ? formData.bankName
+                          : "",
+                      });
                     }
                   }}
                 >
                   <SelectTrigger bg="white">
                     <SelectValueText placeholder="Select Mode" />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent portalled={false}>
                     <Grid templateColumns="1fr" gap={1}>
                       {paymentModes.items.map((item) => (
                         <SelectItem item={item} key={item.value}>
@@ -320,6 +344,14 @@ export const SupplierLedgerModal = ({
                   </SelectContent>
                 </SelectRoot>
               </Stack>
+              {isBankPaymentMode(formData.paymentMode) && (
+                <BankAccountSelect
+                  value={formData.bankName}
+                  onChange={(val) =>
+                    setFormData({ ...formData, bankName: val })
+                  }
+                />
+              )}
               <Stack gap={1}>
                 <Text fontSize="xs" fontWeight="bold">
                   Reference No.
@@ -422,7 +454,7 @@ export const SupplierLedgerModal = ({
                   onClick={() => {
                     const exportData = (record.payments || []).map((p: any) => ({
                       Date: formatDate(p.paymentDate),
-                      Mode: p.paymentMode,
+                      Mode: p.bankName ? `${p.paymentMode} (${p.bankName})` : p.paymentMode,
                       "Reference No.": p.referenceNumber || "-",
                       Amount: Number(p.amount),
                     }));
@@ -475,9 +507,16 @@ export const SupplierLedgerModal = ({
                     {formatDate(p.paymentDate)}
                   </Table.Cell>
                   <Table.Cell py={3} px={4}>
-                    <Badge variant="outline" size="sm">
-                      {p.paymentMode}
-                    </Badge>
+                    <VStack align="start" gap={0}>
+                      <Badge variant="outline" size="sm">
+                        {p.paymentMode}
+                      </Badge>
+                      {p.bankName && (
+                        <Text fontSize="2xs" color="gray.600">
+                          {p.bankName}
+                        </Text>
+                      )}
+                    </VStack>
                   </Table.Cell>
                   <Table.Cell py={3} px={4} textAlign="center">
                     {p.referenceNumber || "-"}

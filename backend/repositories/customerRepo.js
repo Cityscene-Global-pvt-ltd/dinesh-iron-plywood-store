@@ -111,3 +111,26 @@ export const mergeCustomersInDB = async (winnerId, loserIds, winnerData) => {
     connection.release();
   }
 };
+
+export const getExistingCustomerMobilesDB = async () => {
+  const [rows] = await db.query(
+    `SELECT mobile FROM customers WHERE mobile IS NOT NULL AND mobile != ''`,
+  );
+  return rows;
+};
+
+export const bulkInsertCustomersDB = async (dataArray) => {
+  const query = `
+    INSERT INTO customers (
+      id, name, email, mobile, address, gstNumber, opening_balance, created_by, created_at
+    ) VALUES ?
+  `;
+  let totalAffected = 0;
+  const chunkSize = 500;
+  for (let i = 0; i < dataArray.length; i += chunkSize) {
+    const chunk = dataArray.slice(i, i + chunkSize);
+    const [result] = await db.query(query, [chunk]);
+    totalAffected += result.affectedRows;
+  }
+  return totalAffected;
+};

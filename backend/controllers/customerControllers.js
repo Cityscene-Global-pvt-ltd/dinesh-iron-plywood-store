@@ -69,3 +69,33 @@ export const mergeCustomer = async (req, res) => {
     res.status(400).json({ message: error.message || "Failed to merge customers" });
   }
 };
+
+export const importCustomersController = async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: "No file uploaded" });
+    }
+    const result = await customerService.bulkImportCustomers(req.file, req.user);
+    return res.status(200).json({
+      success: true,
+      message: `Successfully imported ${result.affectedRows} customers${result.skippedDuplicates ? ` (${result.skippedDuplicates} duplicates skipped)` : ""}`,
+      ...result,
+    });
+  } catch (error) {
+    console.error("Bulk customer import error:", error);
+    const badRequestErrors = [
+      "EMPTY_FILE",
+      "FILE_NOT_FOUND",
+      "UNSUPPORTED_FILE_FORMAT",
+      "NO_VALID_ROWS",
+      "ALL_DUPLICATES",
+    ];
+    const msg =
+      error.message === "ALL_DUPLICATES"
+        ? "All rows in the file already exist in Customers."
+        : error.message || "Internal Server Error";
+    return res
+      .status(badRequestErrors.includes(error.message) ? 400 : 500)
+      .json({ success: false, message: msg });
+  }
+};

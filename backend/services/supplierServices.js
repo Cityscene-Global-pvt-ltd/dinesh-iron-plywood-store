@@ -6,6 +6,7 @@ import {
   removeRelatedNotifications,
 } from "../services/notificationServices.js";
 import { emitGlobalUpdate } from "../socket.js";
+import { parseNum, parseUploadedSpreadsheet } from "../utils/spreadsheetImport.js";
 
 export const fetchAllSuppliersFormatted = async (user) => {
   const canShowAll = user?.role === "SUPER_ADMIN";
@@ -149,7 +150,7 @@ export const removeSupplier = async (id, user) => {
     await removeRelatedNotifications(id, "bills");
     await removeRelatedNotifications(id, "payments");
 
-    emitGlobalUpdate(["Supplier", "Notifications"]);
+    emitGlobalUpdate(["Supplier", "Notifications", "Accounting"]);
 
     const targets = [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }];
 
@@ -316,7 +317,9 @@ export const processSupplierBill = async (data, user) => {
   const paymentData = {
     amount: amountPaid,
     method: data.paymentMode,
+    bankName: data.bankName || null,
     reference: data.referenceNo,
+    supplierName: supplier?.name || "Supplier",
   };
 
   await repo.insertSupplierBillTx(
@@ -331,6 +334,7 @@ export const processSupplierBill = async (data, user) => {
     "Notifications",
     "Inventory",
     "InternalLedger",
+    "Accounting",
   ]);
 
   const targets = [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }];
@@ -358,12 +362,13 @@ export const processBillPayment = async (data, creator, user) => {
     ...data,
     paymentId: uuidv4(),
     method: data.method.toUpperCase(),
+    bankName: data.bankName || null,
     creator,
   };
 
   await repo.addBillPaymentTx(paymentData);
 
-  emitGlobalUpdate(["Supplier", "Notifications"]);
+  emitGlobalUpdate(["Supplier", "Notifications", "Accounting"]);
 
   const targets = [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }];
   if (!isSuperAdminAction) {
@@ -390,7 +395,7 @@ export const removeBillPayment = async (id, user) => {
 
   await repo.deleteBillPaymentTx(id, payment.bill_id, payment.amount);
 
-  emitGlobalUpdate(["Supplier", "Notifications"]);
+  emitGlobalUpdate(["Supplier", "Notifications", "Accounting"]);
 
   const targets = [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }];
   await processNewNotification(
@@ -403,4 +408,111 @@ export const removeBillPayment = async (id, user) => {
     },
     targets,
   );
+};
+
+export const bulkImportSuppliers = async (file, user) => {
+  const { ext, rows } = parseUploadedSpreadsheet(file, [
+    "Name",
+    "Supplier Name",
+    "Vendor Name",
+    "Party Name",
+    "Full Name",
+  ]);
+
+  const existingSuppliers = await repo.getExistingSupplierKeysDB();
+  const seenMobiles = new Set(
+    existingSuppliers.map((s) => String(s.mobile || "").trim()).filter(Boolean),
+  );
+  const seenNamesWithoutMobile = new Set(
+    existingSuppliers
+      .filter((s) => !String(s.mobile || "").trim())
+      .map((s) => String(s.name || "").trim().toLowerCase()),
+  );
+
+  const creatorId = user?.id || user?.userId || null;
+  const now = new Date();
+  const formattedRows = [];
+  let skippedDuplicates = 0;
+  let skippedInvalid = 0;
+
+  for (const { getAny } of rows) {
+    const name = String(
+      getAny("Name", "Supplier Name", "Vendor Name", "Party Name", "Full Name"),
+    )
+      .trim()
+      .toLowerCase()
+      .slice(0, 255);
+
+    if (!name) {
+      skippedInvalid++;
+      continue;
+    }
+
+    const mobileRaw = String(
+      getAny("Mobile", "Supplier Mobile", "Mobile No", "Phone", "Phone No", "Contact", "Contact No"),
+    )
+      .trim()
+      .slice(0, 20);
+    const mobile = mobileRaw || null;
+
+    if (mobile) {
+      if (seenMobiles.has(mobile)) {
+        skippedDuplicates++;
+        continue;
+      }
+      seenMobiles.add(mobile);
+    } else {
+      if (seenNamesWithoutMobile.has(name)) {
+        skippedDuplicates++;
+        continue;
+      }
+      seenNamesWithoutMobile.add(name);
+    }
+
+    const email = String(getAny("Email", "Supplier Email", "Email ID", "Mail")).trim().slice(0, 255) || null;
+    const address = String(getAny("Address", "Billing Address", "Location", "City")).trim() || null;
+    const gstNumber = String(getAny("GST Number", "GST", "GSTIN", "GST No")).trim().toUpperCase().slice(0, 20) || null;
+    const pan = String(getAny("PAN", "PAN Number", "PAN No")).trim().toUpperCase().slice(0, 15) || null;
+    const openingBalance = parseNum(
+      getAny("Opening Balance", "Balance", "Opening Bal"),
+      0,
+    );
+
+    formattedRows.push([
+      uuidv4(),
+      name,
+      email,
+      mobile,
+      address,
+      openingBalance,
+      gstNumber,
+      pan,
+      creatorId,
+      now,
+      now,
+    ]);
+  }
+
+  if (formattedRows.length === 0) {
+    if (skippedDuplicates > 0) {
+      throw new Error("ALL_DUPLICATES");
+    }
+    throw new Error("NO_VALID_ROWS");
+  }
+
+  const affectedRows = await repo.bulkInsertSuppliersDB(formattedRows);
+  emitGlobalUpdate(["Supplier"]);
+
+  await processNewNotification(
+    {
+      type: "BULK_IMPORT",
+      title: "Bulk Suppliers Import",
+      message: `${user?.name || "Admin"} (${user?.role || "USER"}) imported ${affectedRows} suppliers via ${ext.toUpperCase()} file.`,
+      reference_module: "suppliers",
+      reference_id: "BULK",
+    },
+    [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }],
+  );
+
+  return { affectedRows, skippedDuplicates, skippedInvalid };
 };

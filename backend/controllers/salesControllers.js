@@ -39,7 +39,16 @@ export const updateSale = async (req, res) => {
 export const addSalePayment = async (req, res) => {
   try {
     const { id } = req.params;
-    const { amount, paymentMode, referenceNumber, paymentDate } = req.body;
+    const {
+      amount,
+      paymentMode,
+      recipientType,
+      bankName,
+      supplierId,
+      referenceNumber,
+      paymentDate,
+      payments,
+    } = req.body;
     const user = req.user;
 
     if (!id) {
@@ -54,8 +63,12 @@ export const addSalePayment = async (req, res) => {
       {
         amount,
         paymentMode,
+        recipientType,
+        bankName,
+        supplierId,
         referenceNumber,
         paymentDate,
+        payments,
       },
       user,
     );
@@ -66,9 +79,26 @@ export const addSalePayment = async (req, res) => {
       data: result,
     });
   } catch (error) {
-    res.status(error.message === "SALE_NOT_FOUND" ? 404 : 500).json({
+    const msg = error.message || "";
+    const isClientError =
+      msg.startsWith("BANK_ACCOUNT_REQUIRED") ||
+      msg.startsWith("SUPPLIER_REQUIRED") ||
+      msg === "INVALID_PAYMENT_AMOUNT" ||
+      msg === "REFERENCE_NUMBER_REQUIRED" ||
+      msg === "PAYMENT_EXCEEDS_BALANCE";
+    const status = msg === "SALE_NOT_FOUND" ? 404 : isClientError ? 400 : 500;
+    const friendlyMsg = msg.startsWith("BANK_ACCOUNT_REQUIRED")
+      ? "Bank account is required for non-cash store payments"
+      : msg.startsWith("SUPPLIER_REQUIRED")
+        ? "Supplier is required for direct-to-supplier payments"
+        : msg === "PAYMENT_EXCEEDS_BALANCE"
+          ? "Total payment exceeds remaining bill balance"
+          : msg === "REFERENCE_NUMBER_REQUIRED"
+            ? "Reference number is required for non-cash payments"
+            : msg || "Internal Server Error";
+    res.status(status).json({
       success: false,
-      message: error.message || "Internal Server Error",
+      message: friendlyMsg,
     });
   }
 };

@@ -80,14 +80,14 @@ export const SupplierHistoryModal = ({
       });
     });
 
-    (supplier.directSales || []).forEach((sale: any) => {
+    (supplier.directSales || []).forEach((sale: any, idx: number) => {
       const paidAmt = Number(sale.amountPaid) || 0;
       if (paidAmt > 0) {
         combined.push({
-          id: `sale-${sale.id}`,
+          id: sale.paymentId ? `sale-pay-${sale.paymentId}` : `sale-${sale.id}-${idx}`,
           date: sale.saleDate,
           type: "DIRECT_SALE",
-          ref: `Direct Sales Bill (${sale.invoiceNumber}) - ${sale.customerName}`,
+          ref: `Direct Sales (${sale.invoiceNumber}) - ${sale.customerName}${sale.paymentMode ? ` [${sale.paymentMode}]` : ""}`,
           amount: 0,
           paid: paidAmt,
         });
@@ -522,6 +522,8 @@ export const SupplierHistoryModal = ({
                         Date: formatDate(s.saleDate),
                         "Invoice No": s.invoiceNumber,
                         Customer: s.customerName,
+                        "Payment Mode": s.paymentMode || "-",
+                        "Ref No": s.referenceNumber || "-",
                         "Bill Total": Number(s.totalAmount || 0),
                         "Paid to Supplier": Number(s.amountPaid || 0),
                         Balance: Number(s.balance || 0),
@@ -539,6 +541,7 @@ export const SupplierHistoryModal = ({
                     { label: "Date", align: "start" as const },
                     { label: "Invoice #", align: "start" as const },
                     { label: "Customer", align: "start" as const },
+                    { label: "Mode / Ref", align: "start" as const },
                     { label: "Bill Amount", align: "end" as const },
                     { label: "Paid to Supplier", align: "end" as const },
                     { label: "Balance", align: "end" as const },
@@ -546,17 +549,20 @@ export const SupplierHistoryModal = ({
                   ]}
                   data={supplier.directSales || []}
                   maxRows={8}
-                  renderRow={(s: any) => {
+                  renderRow={(s: any, idx: number) => {
                     const status = s.paymentStatus || "PENDING";
                     const color = status === "PAID" ? "green" : status === "PARTIALLY_PAID" ? "orange" : "red";
                     return (
-                      <Table.Row key={s.id} _hover={{ bg: "purple.50" }}>
+                      <Table.Row key={s.paymentId || `${s.id}-${idx}`} _hover={{ bg: "purple.50" }}>
                         <Table.Cell fontSize="sm">{formatDate(s.saleDate)}</Table.Cell>
                         <Table.Cell fontSize="sm" fontWeight="bold" color="purple.700">
                           {s.invoiceNumber}
                         </Table.Cell>
                         <Table.Cell fontSize="sm" textTransform="capitalize">
                           {s.customerName}
+                        </Table.Cell>
+                        <Table.Cell fontSize="xs">
+                          {s.paymentMode ? `${s.paymentMode}${s.referenceNumber ? ` (${s.referenceNumber})` : ""}` : "-"}
                         </Table.Cell>
                         <Table.Cell fontSize="sm" textAlign="end">
                           ₹{Number(s.totalAmount || 0).toFixed(2)}

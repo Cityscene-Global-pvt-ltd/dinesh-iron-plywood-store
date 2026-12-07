@@ -17,6 +17,7 @@ export const processNewExpense = async (data, creator, user) => {
     category: data.category,
     amount: data.amount,
     method: data.method,
+    bankName: data.bankName || null,
     remarks: data.remarks || null,
     date: data.date,
     expenseType: data.expenseType,
@@ -26,7 +27,7 @@ export const processNewExpense = async (data, creator, user) => {
 
   await repo.createExpenseDB(expenseData);
 
-  emitGlobalUpdate(["Expenses"]);
+  emitGlobalUpdate(["Expenses", "Accounting"]);
 
   let targets = [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }];
 
@@ -64,14 +65,16 @@ export const modifyExpense = async (id, data, user) => {
     category: data.category || oldExpense.category,
     amount: data.amount || oldExpense.amount,
     method: data.method || oldExpense.method,
+    bankName: data.bankName !== undefined ? data.bankName : oldExpense.bank_name,
     remarks: data.remarks || oldExpense.remarks,
     date: data.date || oldExpense.date,
     status: data.status || oldExpense.status,
+    expenseType: oldExpense.expense_type,
   };
 
-  await repo.updateExpenseDB(id, updateData);
+  await repo.updateExpenseDB(id, updateData, user?.id || user?.userId || oldExpense.created_by);
 
-  emitGlobalUpdate(["Expenses"]);
+  emitGlobalUpdate(["Expenses", "Accounting"]);
 
   let changeMessage = `${user.name} (${user.role}) updated the expense.`;
 
@@ -119,7 +122,7 @@ export const removeExpense = async (id, user) => {
   await repo.deleteExpenseDB(id);
   await removeRelatedNotifications(id, "expenses");
 
-  emitGlobalUpdate(["Expenses"]);
+  emitGlobalUpdate(["Expenses", "Accounting"]);
 
   let targets = [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }];
   if (!isSuperAdminAction) {

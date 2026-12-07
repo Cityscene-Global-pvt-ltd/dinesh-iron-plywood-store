@@ -32,6 +32,7 @@ export interface InventoryModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (data: Product) => void;
-  product?: Product;
+  product?: Partial<Product>;
   mode?: ModalMode;
+  loading?: boolean;
 }

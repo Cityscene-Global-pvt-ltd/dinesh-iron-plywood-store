@@ -5,6 +5,7 @@ export interface SelectedProduct {
   productId?: string;
   lineId?: string; // unique per-row key so same product can appear multiple times
   name: string;
+  description?: string;
   size?: string;
   color?: string;
   hsn?: string;
@@ -31,6 +32,10 @@ export interface PaymentsData {
   saleId?: string;
   amount: number;
   paymentMode: string;
+  recipientType?: "STORE" | "SUPPLIER";
+  bankName?: string | null;
+  supplierId?: string | null;
+  supplierName?: string | null;
   referenceNumber: string;
   paymentDate?: string;
 }
@@ -69,6 +74,7 @@ export interface Sale {
   vehicleNo?: string;
   billNo?: string;
   paymentMode?: string;
+  bankName?: string | null;
   referenceNumber?: string;
   freightCharges: number;
 }

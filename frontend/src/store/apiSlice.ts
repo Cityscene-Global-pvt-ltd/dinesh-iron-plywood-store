@@ -100,7 +100,7 @@ export const apiSlice = createApi({
         url: `api/suppliers/${id}`,
         method: "DELETE",
       }),
-      invalidatesTags: ["Supplier", "InternalLedger"],
+      invalidatesTags: ["Supplier", "InternalLedger", "Accounting"],
     }),
     addSupplierOrder: builder.mutation({
       query: (data) => ({ url: "api/suppliers/orders", method: "post", data }),
@@ -127,7 +127,7 @@ export const apiSlice = createApi({
         method: "POST",
         data: payload,
       }),
-      invalidatesTags: ["Supplier", "Inventory"],
+      invalidatesTags: ["Supplier", "Inventory", "Accounting"],
     }),
     addBillPayment: builder.mutation({
       query: (data) => ({
@@ -135,14 +135,14 @@ export const apiSlice = createApi({
         method: "POST",
         data,
       }),
-      invalidatesTags: ["Supplier"],
+      invalidatesTags: ["Supplier", "Accounting"],
     }),
     deleteBillPayment: builder.mutation({
       query: (id) => ({
         url: `api/suppliers/payments/${id}`,
         method: "DELETE",
       }),
-      invalidatesTags: ["Supplier"],
+      invalidatesTags: ["Supplier", "Accounting"],
     }),
     getInventory: builder.query<any[], void>({
       query: () => ({ url: "api/inventory", method: "get" }),
@@ -179,6 +179,7 @@ export const apiSlice = createApi({
         "Notifications",
         "References",
         "InternalLedger",
+        "Accounting",
       ],
     }),
     updateSale: builder.mutation({
@@ -193,6 +194,7 @@ export const apiSlice = createApi({
         "References",
         "InternalLedger",
         "Inventory",
+        "Accounting",
       ],
     }),
     deleteSale: builder.mutation({
@@ -205,6 +207,7 @@ export const apiSlice = createApi({
         "Inventory",
         "Notifications",
         "InternalLedger",
+        "Accounting",
       ],
     }),
     getAnomalies: builder.query<any[], void>({
@@ -297,7 +300,7 @@ export const apiSlice = createApi({
         method: "POST",
         data: body,
       }),
-      invalidatesTags: ["References"],
+      invalidatesTags: ["References", "Accounting"],
     }),
     getReferenceRedemptions: builder.query<any[], string>({
       query: (id) => ({ url: `api/references/${id}/redemptions`, method: "GET" }),
@@ -312,7 +315,7 @@ export const apiSlice = createApi({
         url: `api/references/redemptions/${redemptionId}`,
         method: "DELETE",
       }),
-      invalidatesTags: ["References"],
+      invalidatesTags: ["References", "Accounting"],
     }),
     getSettings: builder.query<any, void>({
       query: () => ({ url: "api/settings", method: "get" }),
@@ -346,7 +349,7 @@ export const apiSlice = createApi({
     }),
     addExpense: builder.mutation({
       query: (data) => ({ url: "api/expenses", method: "post", data }),
-      invalidatesTags: ["Expenses"],
+      invalidatesTags: ["Expenses", "Accounting"],
     }),
     updateExpense: builder.mutation({
       query: ({ id, ...body }) => ({
@@ -354,14 +357,14 @@ export const apiSlice = createApi({
         method: "PUT",
         data: body,
       }),
-      invalidatesTags: ["Expenses"],
+      invalidatesTags: ["Expenses", "Accounting"],
     }),
     deleteExpense: builder.mutation({
       query: (id) => ({
         url: `api/expenses/${id}`,
         method: "DELETE",
       }),
-      invalidatesTags: ["Expenses"],
+      invalidatesTags: ["Expenses", "Accounting"],
     }),
     getNotifications: builder.query({
       query: (params) => ({
@@ -448,14 +451,14 @@ export const apiSlice = createApi({
         method: "POST",
         data: paymentData,
       }),
-      invalidatesTags: ["Sales"],
+      invalidatesTags: ["Sales", "Accounting", "Supplier", "InternalLedger"],
     }),
     deleteSalePayment: builder.mutation({
       query: (paymentId) => ({
         url: `api/sales/payment/${paymentId}`,
         method: "DELETE",
       }),
-      invalidatesTags: ["Sales"],
+      invalidatesTags: ["Sales", "Accounting", "Supplier", "InternalLedger"],
     }),
     uploadInventory: builder.mutation({
       query: (formData) => ({
@@ -464,6 +467,30 @@ export const apiSlice = createApi({
         data: formData,
       }),
       invalidatesTags: ["Inventory"],
+    }),
+    uploadReferences: builder.mutation({
+      query: (formData) => ({
+        url: "api/references/upload-references",
+        method: "POST",
+        data: formData,
+      }),
+      invalidatesTags: ["References"],
+    }),
+    uploadCustomers: builder.mutation({
+      query: (formData) => ({
+        url: "api/customers/upload-customers",
+        method: "POST",
+        data: formData,
+      }),
+      invalidatesTags: ["Customers"],
+    }),
+    uploadSuppliers: builder.mutation({
+      query: (formData) => ({
+        url: "api/suppliers/upload-suppliers",
+        method: "POST",
+        data: formData,
+      }),
+      invalidatesTags: ["Supplier"],
     }),
     getInternalLedgers: builder.query<any, string | void>({
       query: (type) => ({
@@ -479,7 +506,7 @@ export const apiSlice = createApi({
         method: "post",
         data: body,
       }),
-      invalidatesTags: ["InternalLedger"],
+      invalidatesTags: ["InternalLedger", "Accounting"],
     }),
     deleteInternalLedgerPayment: builder.mutation({
       query: ({ paymentId, ledgerId }) => ({
@@ -487,7 +514,7 @@ export const apiSlice = createApi({
         method: "DELETE",
         params: { ledgerId },
       }),
-      invalidatesTags: ["InternalLedger"],
+      invalidatesTags: ["InternalLedger", "Accounting"],
     }),
     getCustomers: builder.query<any[], void>({
       query: () => ({ url: "api/customers", method: "get" }),
@@ -580,7 +607,7 @@ export const apiSlice = createApi({
         method: "post",
         data,
       }),
-      invalidatesTags: ["Salary", "Expenses", "Employees"],
+      invalidatesTags: ["Salary", "Expenses", "Employees", "Accounting"],
     }),
   }),
 });
@@ -647,6 +674,9 @@ export const {
   useUpdateSalePaymentMutation,
   useDeleteSalePaymentMutation,
   useUploadInventoryMutation,
+  useUploadReferencesMutation,
+  useUploadCustomersMutation,
+  useUploadSuppliersMutation,
   useUpdateSupplierOrderMutation,
   useDeleteSupplierOrderMutation,
   useReceivePurchaseOrderMutation,

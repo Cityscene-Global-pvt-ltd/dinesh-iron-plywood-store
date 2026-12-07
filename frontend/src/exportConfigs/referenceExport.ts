@@ -33,3 +33,17 @@ export const transformRedemptionData = (redemptions: RedemptionRecord[]) => {
     "Processed By": r.createdBy || "",
   }));
 };
+
+export const referenceTemplate = [
+  {
+    "Reference Number": "REF-2026-1001",
+    Name: "Sample Referrer",
+    Mobile: "9876543210",
+    Email: "referrer@example.com",
+    Address: "Main Market, City",
+    Points: 0,
+    "Redeemed Points": 0,
+    Status: "Active",
+    Remarks: "Optional notes",
+  },
+];
