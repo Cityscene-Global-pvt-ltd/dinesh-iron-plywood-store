@@ -26,8 +26,10 @@ import { CustomTable } from "../ui/CustomTable";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { SelectedProduct, SalesModalProps } from "@/types/sales";
 import { Product } from "@/types/inventory";
+import { Reference } from "@/types/references";
 import { MdDelete, MdEdit } from "react-icons/md";
 import { InventoryModal } from "@/components/inventory/InventoryModal";
+import { ReferenceModal } from "@/components/references/ReferenceModal";
 
 // Polyfill: crypto.randomUUID() only works in HTTPS/localhost (secure contexts).
 // Falls back to a Math.random-based UUID v4 for plain HTTP deployments.
@@ -49,6 +51,7 @@ import {
   useLazyGetCustomerItemPricesQuery,
   useGetSuppliersQuery,
   useAddProductMutation,
+  useAddReferenceMutation,
 } from "@/store/apiSlice";
 import { Button } from "../ui/button";
 import { getISTDateString, formatDate } from "@/utils/dateUtils";
@@ -96,6 +99,12 @@ export const SalesModal = ({
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [quickAddInitialName, setQuickAddInitialName] = useState("");
   const [addProduct, { isLoading: isQuickAdding }] = useAddProductMutation();
+  const [refSelectOpen, setRefSelectOpen] = useState(false);
+  const [isQuickRefOpen, setIsQuickRefOpen] = useState(false);
+  const [quickRefInitialName, setQuickRefInitialName] = useState("");
+  const [quickCreatedRefs, setQuickCreatedRefs] = useState<Reference[]>([]);
+  const refFieldContainerRef = useRef<HTMLDivElement | null>(null);
+  const [addReference, { isLoading: isQuickAddingRef }] = useAddReferenceMutation();
   const [discountType, setDiscountType] = useState<"amount" | "percentage">(
     "amount",
   );
@@ -607,8 +616,15 @@ export const SalesModal = ({
     setIsQuickAddOpen(true);
   }, [productSearch]);
 
+  const openQuickRefModal = useCallback(() => {
+    if (isView || isEdit) return;
+    setQuickRefInitialName(refSearch.trim());
+    setRefSelectOpen(false);
+    setIsQuickRefOpen(true);
+  }, [refSearch, isView, isEdit]);
+
   useEffect(() => {
-    if (!isOpen || isView || isQuickAddOpen) return;
+    if (!isOpen || isView || isQuickAddOpen || isQuickRefOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (
         e.altKey &&
@@ -617,12 +633,55 @@ export const SalesModal = ({
         (e.code === "KeyC" || e.key.toLowerCase() === "c")
       ) {
         e.preventDefault();
-        openQuickCreateModal();
+        const isRefActive =
+          !isEdit &&
+          (refSelectOpen ||
+            Boolean(
+              refFieldContainerRef.current &&
+                refFieldContainerRef.current.contains(document.activeElement),
+            ));
+        if (isRefActive) {
+          openQuickRefModal();
+        } else {
+          openQuickCreateModal();
+        }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, isView, isQuickAddOpen, openQuickCreateModal]);
+  }, [
+    isOpen,
+    isView,
+    isEdit,
+    isQuickAddOpen,
+    isQuickRefOpen,
+    refSelectOpen,
+    openQuickCreateModal,
+    openQuickRefModal,
+  ]);
+
+  const handleQuickAddReference = async (newRefData: Reference) => {
+    try {
+      const currentYear = new Date().getFullYear();
+      const randomPart = Math.floor(1000 + Math.random() * 9000);
+      const referenceNumber = `REF-${currentYear}-${randomPart}`;
+      const payload = { ...newRefData, referenceNumber };
+      const res = await addReference(payload).unwrap();
+      const createdRef: Reference = {
+        ...payload,
+        id: res.id,
+        points: 0,
+        redeemedPoints: 0,
+      };
+      setQuickCreatedRefs((prev) => [...prev, createdRef]);
+      setSelectedReferenceId(res.id);
+      setRefSearch("");
+      setIsQuickRefOpen(false);
+      toast.success("Reference created and selected!");
+    } catch (error: any) {
+      toast.error(error?.data?.message || "Failed to add reference");
+    }
+  };
 
   const handleQuickAddProduct = async (newProductData: Product) => {
     try {
@@ -695,8 +754,16 @@ export const SalesModal = ({
     ...(!isView ? [{ label: "Action", align: "center" as const }] : []),
   ];
 
+  const allAvailableReferences = useMemo(() => {
+    const map = new Map<string, any>();
+    [...references, ...quickCreatedRefs].forEach((ref: any) => {
+      if (ref?.id) map.set(ref.id, ref);
+    });
+    return Array.from(map.values());
+  }, [references, quickCreatedRefs]);
+
   const referenceCollection = useMemo(() => {
-    const filtered = references.filter(
+    const filtered = allAvailableReferences.filter(
       (ref: any) =>
         ref.name?.toLowerCase().includes(refSearch.toLowerCase()) ||
         ref.referenceNumber?.toLowerCase().includes(refSearch.toLowerCase()) ||
@@ -711,7 +778,7 @@ export const SalesModal = ({
         mobile: ref.mobile,
       })),
     });
-  }, [references, refSearch]);
+  }, [allAvailableReferences, refSearch]);
 
   const eligibleReferralAmount =
     Math.floor(Math.max(0, Number(totalAmount)) / 1000) * 1000;
@@ -878,8 +945,10 @@ export const SalesModal = ({
             : "Record New Sale"
       }
       open={isOpen}
-      onOpenChange={({ open }) => !open && !isQuickAddOpen && onClose()}
-      closeOnInteractOutside={!loading && !isQuickAddOpen}
+      onOpenChange={({ open }) =>
+        !open && !isQuickAddOpen && !isQuickRefOpen && onClose()
+      }
+      closeOnInteractOutside={!loading && !isQuickAddOpen && !isQuickRefOpen}
       onEditClick={() => setCurrentMode("edit")}
       onConfirm={() => {
         const validation = validateSaleData({
@@ -1450,44 +1519,122 @@ export const SalesModal = ({
                   </SelectContent>
                 </SelectRoot>
               </Field.Root>
-              <Field.Root>
-                <Field.Label>Select Reference</Field.Label>
-                <SelectRoot
-                  collection={referenceCollection}
-                  value={selectedReferenceId ? [selectedReferenceId] : []}
-                  onValueChange={(e) =>
-                    e.value[0] && setSelectedReferenceId(e.value[0])
-                  }
-                  disabled={isView || isEdit}
-                >
-                  <SelectTrigger>
-                    <SelectValueText placeholder="Search reference..." />
-                  </SelectTrigger>
-                  <SelectContent portalled={false}>
-                    <Box p={2}>
-                      <Input
-                        placeholder="Type name or ID..."
-                        size="sm"
-                        value={refSearch}
-                        onChange={(e) => setRefSearch(e.target.value)}
-                        onKeyDown={(e) => e.stopPropagation()}
-                      />
-                    </Box>
-                    {referenceCollection.items.map((ref) => (
-                      <SelectItem key={ref.value} item={ref}>
-                        <Stack gap={0}>
-                          <Text fontSize="sm" fontWeight="medium">
-                            {ref.label}
+              <Box ref={refFieldContainerRef}>
+                <Field.Root>
+                  <Flex justify="space-between" align="center" w="full" mb={1}>
+                    <Field.Label mb={0}>Select Reference</Field.Label>
+                    {!isView && !isEdit && (
+                      <HStack gap={2}>
+                        <Text fontSize="xs" color="gray.500">
+                          Press <b>Alt+C</b>
+                        </Text>
+                        <Button
+                          size="2xs"
+                          variant="outline"
+                          colorPalette="brand"
+                          onClick={openQuickRefModal}
+                        >
+                          + New Ref (Alt+C)
+                        </Button>
+                      </HStack>
+                    )}
+                  </Flex>
+                  <SelectRoot
+                    collection={referenceCollection}
+                    value={selectedReferenceId ? [selectedReferenceId] : []}
+                    open={refSelectOpen}
+                    onOpenChange={(e) => setRefSelectOpen(e.open)}
+                    onValueChange={(e) =>
+                      e.value[0] && setSelectedReferenceId(e.value[0])
+                    }
+                    disabled={isView || isEdit}
+                  >
+                    <SelectTrigger>
+                      <SelectValueText placeholder="Search reference..." />
+                    </SelectTrigger>
+                    <SelectContent portalled={false}>
+                      <Box p={2}>
+                        <Input
+                          placeholder="Type name, mobile or ID... (Alt+C to create)"
+                          size="sm"
+                          value={refSearch}
+                          onChange={(e) => setRefSearch(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (
+                              e.altKey &&
+                              !e.ctrlKey &&
+                              !e.metaKey &&
+                              (e.code === "KeyC" || e.key.toLowerCase() === "c")
+                            ) {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              openQuickRefModal();
+                              return;
+                            }
+                            e.stopPropagation();
+                          }}
+                        />
+                      </Box>
+                      {referenceCollection.items.length === 0 ? (
+                        <Box p={3} textAlign="center">
+                          <Text fontSize="xs" color="gray.500" mb={2}>
+                            No reference found matching &quot;{refSearch}&quot;.
                           </Text>
-                          <Text fontSize="xs" color="gray.500">
-                            {ref.refNo} | {ref.mobile}
-                          </Text>
-                        </Stack>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </SelectRoot>
-              </Field.Root>
+                          {!isView && !isEdit && (
+                            <Button
+                              size="xs"
+                              colorPalette="brand"
+                              variant="subtle"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openQuickRefModal();
+                              }}
+                            >
+                              + Create &quot;{refSearch.trim() || "New Reference"}&quot; (Alt+C)
+                            </Button>
+                          )}
+                        </Box>
+                      ) : (
+                        <>
+                          {referenceCollection.items.map((ref) => (
+                            <SelectItem key={ref.value} item={ref}>
+                              <Stack gap={0}>
+                                <Text fontSize="sm" fontWeight="medium">
+                                  {ref.label}
+                                </Text>
+                                <Text fontSize="xs" color="gray.500">
+                                  {ref.refNo} | {ref.mobile}
+                                </Text>
+                              </Stack>
+                            </SelectItem>
+                          ))}
+                          {!isView && !isEdit && (
+                            <Box
+                              p={2}
+                              borderTopWidth="1px"
+                              borderColor="gray.100"
+                              textAlign="center"
+                            >
+                              <Button
+                                size="xs"
+                                variant="ghost"
+                                colorPalette="brand"
+                                w="full"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openQuickRefModal();
+                                }}
+                              >
+                                + Create new reference (Alt+C)
+                              </Button>
+                            </Box>
+                          )}
+                        </>
+                      )}
+                    </SelectContent>
+                  </SelectRoot>
+                </Field.Root>
+              </Box>
             </Grid>
           </Box>
         </Stack>
@@ -1518,7 +1665,7 @@ export const SalesModal = ({
                 </Text>
                 <Text fontSize="xs" fontWeight="medium" truncate>
                   {
-                    references.find((r) => r.id === selectedReferenceId)
+                    allAvailableReferences.find((r) => r.id === selectedReferenceId)
                       ?.referenceNumber
                   }
                 </Text>
@@ -1534,7 +1681,7 @@ export const SalesModal = ({
                   Name
                 </Text>
                 <Text fontSize="xs" fontWeight="medium" truncate>
-                  {references.find((r) => r.id === selectedReferenceId)?.name}
+                  {allAvailableReferences.find((r) => r.id === selectedReferenceId)?.name}
                 </Text>
               </Stack>
 
@@ -1548,7 +1695,7 @@ export const SalesModal = ({
                   Mobile
                 </Text>
                 <Text fontSize="xs" fontWeight="medium" truncate>
-                  {references.find((r) => r.id === selectedReferenceId)?.mobile}
+                  {allAvailableReferences.find((r) => r.id === selectedReferenceId)?.mobile}
                 </Text>
               </Stack>
 
@@ -1562,7 +1709,7 @@ export const SalesModal = ({
                   Email
                 </Text>
                 <Text fontSize="xs" fontWeight="medium" truncate>
-                  {references.find((r) => r.id === selectedReferenceId)
+                  {allAvailableReferences.find((r) => r.id === selectedReferenceId)
                     ?.email || "N/A"}
                 </Text>
               </Stack>
@@ -2387,6 +2534,15 @@ export const SalesModal = ({
         product={{ name: quickAddInitialName }}
         mode="add"
         loading={isQuickAdding}
+      />
+
+      <ReferenceModal
+        isOpen={isQuickRefOpen}
+        onClose={() => setIsQuickRefOpen(false)}
+        onSubmit={handleQuickAddReference}
+        reference={{ name: quickRefInitialName, email: "", mobile: "", address: "" }}
+        mode="add"
+        loading={isQuickAddingRef}
       />
     </CustomModal>
   );

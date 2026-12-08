@@ -18,6 +18,7 @@ export const ReferenceModal = ({
   onSubmit,
   reference,
   mode: initialMode = "add",
+  loading = false,
 }: ReferenceModalProps) => {
   const [currentMode, setCurrentMode] = useState(initialMode);
   const [formData, setFormData] = useState<Reference>({
@@ -33,7 +34,13 @@ export const ReferenceModal = ({
 
   useEffect(() => {
     if (reference) {
-      setFormData(reference);
+      setFormData({
+        ...reference,
+        name: reference.name || "",
+        email: reference.email || "",
+        mobile: reference.mobile || "",
+        address: reference.address || "",
+      });
     } else {
       setFormData({
         name: "",
@@ -101,6 +108,7 @@ export const ReferenceModal = ({
         currentMode === "add" ? "Save Reference" : "Update Reference"
       }
       mode={currentMode}
+      loading={loading}
       onEditClick={() => setCurrentMode("edit")}
     >
       <Stack gap={5}>

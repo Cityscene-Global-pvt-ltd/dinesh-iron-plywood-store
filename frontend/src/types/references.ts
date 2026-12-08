@@ -33,6 +33,7 @@ export interface ReferenceModalProps {
   onSubmit: (data: Reference) => void;
   reference?: Reference;
   mode?: "add" | "edit" | "view";
+  loading?: boolean;
 }
 
 export interface ReferenceTableProps {
