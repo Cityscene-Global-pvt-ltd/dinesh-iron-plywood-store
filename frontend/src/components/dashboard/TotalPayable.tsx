@@ -15,11 +15,9 @@ import { Supplier } from "@/types/supplier";
 import { useNavigate } from "react-router-dom";
 import SearchBar from "../ui/SearchBar";
 import { CustomSpinner } from "../ui/CustomSpinner";
-import { useAuth } from "@/hooks/useAuth";
 import { useSystemSettings } from "@/hooks/useSystemSettings";
 
 const TotalPayable = () => {
-  const { isSuperAdmin } = useAuth();
   const { supplierCreditDays } = useSystemSettings();
   const { data: suppliers, isLoading, isError } = useGetSuppliersQuery();
   const navigate = useNavigate();
@@ -51,11 +49,7 @@ const TotalPayable = () => {
       if (s.bills && s.bills.length > 0) {
         s.bills.forEach((bill) => {
           const totalAmt = Number(bill.totalAmount) || 0;
-          let balance = Number(bill.balanceAmount) || 0;
-          
-          if (isSuperAdmin) {
-            balance += Number(bill.discount || 0);
-          }
+          const balance = Number(bill.balanceAmount) || 0;
 
           const isCorrectType = true; // Backend already filters for non-super admins, and super admins want unified view
 

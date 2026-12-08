@@ -13,7 +13,12 @@ export const getAllSalesData = async (canShowAll) => {
      WHERE ${canShowAll ? "1=1" : "sale_type = 'PAKKA'"} 
      ORDER BY sale_date DESC, created_at DESC`,
   );
-  const [items] = await db.query(`SELECT * FROM sale_items ORDER BY item_index ASC`);
+  const [items] = await db.query(
+    `SELECT si.*, COALESCE(si.model, i.model) AS model
+     FROM sale_items si
+     LEFT JOIN inventory i ON si.product_id = i.id
+     ORDER BY si.item_index ASC`,
+  );
   const [payments] = await db.query(
     `SELECT sp.*, sup.name AS supplier_name
      FROM sales_payments sp
@@ -33,9 +38,14 @@ export const getSaleByIdDB = async (id, canShowAll) => {
 
   if (sale.length === 0) return null;
 
-  const [items] = await db.query(`SELECT * FROM sale_items WHERE sale_id = ? ORDER BY item_index ASC`, [
-    id,
-  ]);
+  const [items] = await db.query(
+    `SELECT si.*, COALESCE(si.model, i.model) AS model
+     FROM sale_items si
+     LEFT JOIN inventory i ON si.product_id = i.id
+     WHERE si.sale_id = ?
+     ORDER BY si.item_index ASC`,
+    [id],
+  );
   const [payments] = await db.query(
     `SELECT sp.*, sup.name AS supplier_name
      FROM sales_payments sp
@@ -78,10 +88,20 @@ const recordSalePaymentSplitTx = async (connection, saleContext, entry) => {
     await assertBankIfConfigured(connection, mode, bankName, amt);
   }
 
+  const isCheque = mode === "CHEQUE";
+  const chequeStatus = isCheque
+    ? String(entry?.chequeStatus || "PENDING").trim().toUpperCase()
+    : null;
+  const chequeDate = isCheque ? entry?.chequeDate || pDateStr : null;
+  const clearingDate =
+    isCheque && chequeStatus === "CLEARED"
+      ? entry?.clearingDate || chequeDate || pDateStr
+      : null;
+
   const [paymentResult] = await connection.query(
     `INSERT INTO sales_payments
-      (sale_id, payment_mode, recipient_type, bank_name, supplier_id, reference_number, amount, payment_date)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      (sale_id, payment_mode, recipient_type, bank_name, supplier_id, reference_number, cheque_status, cheque_date, clearing_date, amount, payment_date)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       saleContext.saleId,
       mode,
@@ -89,6 +109,9 @@ const recordSalePaymentSplitTx = async (connection, saleContext, entry) => {
       bankName,
       supplierId,
       refNo,
+      chequeStatus,
+      chequeDate,
+      clearingDate,
       amt,
       pDate,
     ],
@@ -111,53 +134,13 @@ const recordSalePaymentSplitTx = async (connection, saleContext, entry) => {
       narration:
         saleContext.narration || `Sale receipt from ${saleContext.customerName}`,
       userId: saleContext.userId,
+      relatedEntityType: saleContext.customerId ? "CUSTOMER" : "NONE",
+      relatedEntityId: saleContext.customerId || null,
+      chequeStatus,
+      chequeDate,
+      clearingDate,
+      chequePartyBank: entry?.chequePartyBank || null,
     });
-  } else if (supplierId) {
-    const [supLedgers] = await connection.query(
-      `SELECT id FROM internal_ledgers WHERE bill_id = ? AND entity_type = 'SUPPLIER' AND entity_id = ? LIMIT 1`,
-      [saleContext.saleId, supplierId],
-    );
-    let ledgerId;
-    if (supLedgers.length > 0) {
-      ledgerId = supLedgers[0].id;
-      await connection.query(
-        `UPDATE internal_ledgers SET amount = amount + ?, amount_paid = amount_paid + ?, updated_at = NOW() WHERE id = ?`,
-        [amt, amt, ledgerId],
-      );
-    } else {
-      ledgerId = uuidv4();
-      await connection.query(
-        `INSERT INTO internal_ledgers (id, entity_type, entity_id, bill_id, amount, amount_paid, created_by, created_at, updated_at)
-         VALUES (?, 'SUPPLIER', ?, ?, ?, ?, ?, NOW(), NOW())`,
-        [
-          ledgerId,
-          supplierId,
-          saleContext.saleId,
-          amt,
-          amt,
-          saleContext.userId || null,
-        ],
-      );
-    }
-
-    const safeMode = ["CASH", "UPI", "BANK_TRANSFER", "CHEQUE"].includes(mode)
-      ? mode
-      : "CASH";
-    await connection.query(
-      `INSERT INTO internal_payments
-        (id, ledger_id, payment_date, payment_mode, amount, reference_number, sales_payment_id, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        uuidv4(),
-        ledgerId,
-        pDateStr,
-        safeMode,
-        amt,
-        entry?.referenceNumber || saleContext.invoiceNumber || "DIRECT_SALE",
-        paymentInsertId,
-        saleContext.userId || null,
-      ],
-    );
   }
 
   return paymentInsertId;
@@ -309,12 +292,13 @@ export const createSaleTx = async (saleData, itemsData) => {
 
     const itemQueries = itemsData.map((item, index) => {
       return connection.query(
-        `INSERT INTO sale_items (id, sale_id, product_id, name, description, hsn, qty, base_price, price, cgst, sgst, igst, gst_amount, price_after_gst, conversion_rate, item_disc_percent, unit, selected_unit, item_index) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO sale_items (id, sale_id, product_id, name, model, description, hsn, qty, base_price, price, cgst, sgst, igst, gst_amount, price_after_gst, conversion_rate, item_disc_percent, unit, selected_unit, item_index) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           item.itemId,
           saleData.id,
           item.id,
           item.name,
+          item.model || null,
           item.description || null,
           item.hsn,
           item.qty,
@@ -357,6 +341,7 @@ export const createSaleTx = async (saleData, itemsData) => {
         {
           saleId: saleData.id,
           invoiceNumber: saleData.invoiceNumber,
+          customerId: saleData.customerId || null,
           customerName: saleData.customerName,
           defaultDate: saleData.saleDate,
           userId: saleData.creator,
@@ -366,18 +351,28 @@ export const createSaleTx = async (saleData, itemsData) => {
       );
     }
 
-    if (Number(saleData.discount) > 0) {
-      await connection.query(
-        `INSERT INTO internal_ledgers (id, entity_type, entity_id, bill_id, amount, amount_paid, created_at, updated_at) 
-         VALUES (?, 'CUSTOMER', ?, ?, ?, 0, NOW(), NOW())`,
-        [uuidv4(), saleData.customerId || null, saleData.id, saleData.discount],
-      );
-    }
-
     if (saleData.referenceId && Number(saleData.earnedPoints) > 0) {
       await connection.query(
         "UPDATE `references` SET points = points + ?, updated_at = NOW() WHERE id = ?",
         [saleData.earnedPoints, saleData.referenceId],
+      );
+      const earnedDateStr =
+        typeof saleData.saleDate === "string"
+          ? saleData.saleDate.slice(0, 10)
+          : new Date(saleData.saleDate || Date.now()).toISOString().slice(0, 10);
+      await connection.query(
+        `INSERT INTO reference_point_transactions (
+          id, reference_id, entry_type, points, source_id, notes, transaction_date, created_by
+        ) VALUES (?, ?, 'EARNED', ?, ?, ?, ?, ?)`,
+        [
+          uuidv4(),
+          saleData.referenceId,
+          Math.round(Number(saleData.earnedPoints)),
+          saleData.id,
+          `Sale ${saleData.invoiceNumber || ""} (${saleData.customerName || ""})`.trim(),
+          earnedDateStr,
+          saleData.creator || null,
+        ],
       );
     }
 
@@ -442,43 +437,21 @@ export const updateSaleTx = async (id, data) => {
       ],
     );
 
-    if (data.supplierId !== undefined) {
-      const [existingSupLedgers] = await connection.query(
-        `SELECT id FROM internal_ledgers WHERE bill_id = ? AND entity_type = 'SUPPLIER' LIMIT 1`,
-        [id],
-      );
-      if (data.supplierId) {
-        if (existingSupLedgers.length > 0) {
-          await connection.query(
-            `UPDATE internal_ledgers SET entity_id = ?, amount = ?, updated_at = NOW() WHERE id = ?`,
-            [data.supplierId, Number(data.totalAmount) || 0, existingSupLedgers[0].id],
-          );
-        } else {
-          await connection.query(
-            `INSERT INTO internal_ledgers (id, entity_type, entity_id, bill_id, amount, amount_paid, created_at, updated_at)
-             VALUES (?, 'SUPPLIER', ?, ?, ?, 0, NOW(), NOW())`,
-            [uuidv4(), data.supplierId, id, Number(data.totalAmount) || 0],
-          );
-        }
-      } else if (existingSupLedgers.length > 0) {
-        await connection.query(`DELETE FROM internal_ledgers WHERE id = ?`, [existingSupLedgers[0].id]);
-      }
-    }
-
     for (let i = 0; i < data.items.length; i++) {
       const item = data.items[i];
       if (item.isNew) {
         await connection.query(
           `INSERT INTO sale_items (
-            sale_id, id, product_id, name, description, hsn, qty, base_price,
+            sale_id, id, product_id, name, model, description, hsn, qty, base_price,
             price, cgst, sgst, igst, gst_amount, price_after_gst, 
             conversion_rate, item_disc_percent, unit, selected_unit, item_index
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             id,
             uuidv4(),
             item.productId,
             item.name,
+            item.model ? String(item.model).trim() : null,
             item.description ? String(item.description).trim() : null,
             item.hsn,
             item.qty,
@@ -537,7 +510,7 @@ export const addPartialPaymentTx = async (id, data) => {
     await connection.beginTransaction();
 
     const [sale] = await connection.query(
-      `SELECT amount_paid, balance, supplier_id, invoice_number, customer_name FROM sales WHERE id = ? FOR UPDATE`,
+      `SELECT customer_id, amount_paid, balance, supplier_id, invoice_number, customer_name FROM sales WHERE id = ? FOR UPDATE`,
       [id],
     );
 
@@ -575,6 +548,7 @@ export const addPartialPaymentTx = async (id, data) => {
         {
           saleId: id,
           invoiceNumber: sale[0].invoice_number,
+          customerId: sale[0].customer_id || null,
           customerName: sale[0].customer_name,
           defaultDate: entry.paymentDate || data.paymentDate || new Date(),
           userId: data.userId,
@@ -652,31 +626,6 @@ export const deletePaymentTx = async (paymentId) => {
 
     await deleteAutoBankVoucherTx(connection, "SALE_PAYMENT", paymentId);
 
-    const [linkedIntPayments] = await connection.query(
-      `SELECT id, ledger_id, amount FROM internal_payments WHERE sales_payment_id = ?`,
-      [paymentId],
-    );
-    if (linkedIntPayments.length > 0) {
-      for (const ip of linkedIntPayments) {
-        await connection.query(`DELETE FROM internal_payments WHERE id = ?`, [ip.id]);
-        await connection.query(
-          `UPDATE internal_ledgers
-           SET amount = GREATEST(0, amount - ?), amount_paid = GREATEST(0, amount_paid - ?), updated_at = NOW()
-           WHERE id = ?`,
-          [Number(ip.amount) || 0, Number(ip.amount) || 0, ip.ledger_id],
-        );
-        await connection.query(
-          `DELETE FROM internal_ledgers WHERE id = ? AND amount <= 0 AND amount_paid <= 0`,
-          [ip.ledger_id],
-        );
-      }
-    } else {
-      await connection.query(
-        `UPDATE internal_ledgers SET amount_paid = GREATEST(0, amount_paid - ?), updated_at = NOW() WHERE bill_id = ? AND entity_type = 'SUPPLIER'`,
-        [Number(amount) || 0, sale_id],
-      );
-    }
-
     await connection.commit();
     return { sale_id, updatedBalance };
   } catch (error) {
@@ -720,31 +669,6 @@ export const deleteSaleTx = async (id) => {
           [netToRestore, item.product_id],
         );
       }
-    }
-
-    const [ledgerEntries] = await connection.query(
-      `SELECT id FROM internal_ledgers WHERE bill_id = ?`,
-      [id],
-    );
-
-    if (ledgerEntries.length > 0) {
-      const ledgerIds = ledgerEntries.map((l) => l.id);
-      const [intPayRows] = await connection.query(
-        `SELECT id FROM internal_payments WHERE ledger_id IN (?)`,
-        [ledgerIds],
-      );
-      await deleteAutoBankVouchersByIdsTx(
-        connection,
-        "INTERNAL_PAYMENT",
-        intPayRows.map((p) => p.id),
-      );
-      await connection.query(
-        `DELETE FROM internal_payments WHERE ledger_id IN (?)`,
-        [ledgerIds],
-      );
-      await connection.query(`DELETE FROM internal_ledgers WHERE id IN (?)`, [
-        ledgerIds,
-      ]);
     }
 
     const [salePayRows] = await connection.query(

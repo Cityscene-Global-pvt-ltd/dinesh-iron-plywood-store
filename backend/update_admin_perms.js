@@ -10,7 +10,6 @@ async function updateAdminPermissions() {
       "/billings",
       "/expenses",
       "/customers",
-      "/internal-ledger",
       "/accounting",
       "/employees",
       "/references",

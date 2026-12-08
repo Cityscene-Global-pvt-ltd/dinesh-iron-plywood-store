@@ -25,31 +25,55 @@ import { toast } from "@/utils/toast";
 
 interface BankSettingsProps {
   initialBanks: string;
+  initialCashOpening?: string;
+  initialBankOpenings?: string;
   onSave: (data: any) => Promise<void>;
 }
 
-export const BankSettings = ({ initialBanks, onSave }: BankSettingsProps) => {
+const parseJsonSafe = <T,>(raw: string | undefined, fallback: T): T => {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+};
+
+export const BankSettings = ({
+  initialBanks,
+  initialCashOpening = "0",
+  initialBankOpenings = "{}",
+  onSave,
+}: BankSettingsProps) => {
   const [banks, setBanks] = useState<string[]>([]);
+  const [cashOpening, setCashOpening] = useState<string>("0");
+  const [bankOpenings, setBankOpenings] = useState<Record<string, string>>({});
   const [newBank, setNewBank] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
 
-  useEffect(() => {
-    try {
-      const parsed = initialBanks ? JSON.parse(initialBanks) : [];
-      setBanks(parsed);
-    } catch (e) {
-      setBanks([]);
+  const syncFromProps = () => {
+    setBanks(parseJsonSafe<string[]>(initialBanks, []));
+    setCashOpening(String(initialCashOpening ?? "0"));
+    const parsedOpenings = parseJsonSafe<Record<string, number>>(
+      initialBankOpenings,
+      {},
+    );
+    const asStrings: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsedOpenings || {})) {
+      asStrings[k] = String(v ?? 0);
     }
-  }, [initialBanks, isEditing === false]);
+    setBankOpenings(asStrings);
+  };
+
+  useEffect(() => {
+    if (!isEditing) {
+      syncFromProps();
+    }
+  }, [initialBanks, initialCashOpening, initialBankOpenings, isEditing]);
 
   const handleCancel = () => {
-    try {
-      const parsed = initialBanks ? JSON.parse(initialBanks) : [];
-      setBanks(parsed);
-    } catch (e) {
-      setBanks([]);
-    }
+    syncFromProps();
     setNewBank("");
     setIsEditing(false);
   };
@@ -65,20 +89,30 @@ export const BankSettings = ({ initialBanks, onSave }: BankSettingsProps) => {
       return;
     }
     setBanks([...banks, trimmed]);
+    setBankOpenings({ ...bankOpenings, [trimmed]: "0" });
     setNewBank("");
   };
 
   const handleRemoveBank = (name: string) => {
     setBanks(banks.filter((b) => b !== name));
+    const next = { ...bankOpenings };
+    delete next[name];
+    setBankOpenings(next);
   };
 
   const handleSave = async () => {
     setIsLoading(true);
     try {
+      const numericBankOpenings: Record<string, number> = {};
+      for (const b of banks) {
+        numericBankOpenings[b] = Number(bankOpenings[b]) || 0;
+      }
       await onSave({
         group: "accounting",
         settings: {
           bank_list: JSON.stringify(banks),
+          cash_opening_balance: String(Number(cashOpening) || 0),
+          bank_opening_balances: JSON.stringify(numericBankOpenings),
         },
       });
       setIsEditing(false);
@@ -148,6 +182,20 @@ export const BankSettings = ({ initialBanks, onSave }: BankSettingsProps) => {
       <Stack gap={6}>
         <Field.Root disabled={!isEditing}>
           <Field.Label fontWeight="bold" color="brand.800">
+            Cash in Hand — Opening Balance (₹)
+          </Field.Label>
+          <Input
+            type="number"
+            placeholder="0"
+            value={cashOpening}
+            disabled={!isEditing}
+            onChange={(e) => setCashOpening(e.target.value)}
+            onWheel={(e) => (e.target as HTMLInputElement).blur()}
+          />
+        </Field.Root>
+
+        <Field.Root disabled={!isEditing}>
+          <Field.Label fontWeight="bold" color="brand.800">
             Add New Bank
           </Field.Label>
           <HStack width="full">
@@ -171,7 +219,7 @@ export const BankSettings = ({ initialBanks, onSave }: BankSettingsProps) => {
 
         <Box>
           <Text fontSize="sm" fontWeight="bold" color="brand.800" mb={3}>
-            Added Banks ({banks.length})
+            Added Banks &amp; Opening Balances ({banks.length})
           </Text>
           {banks.length === 0 ? (
             <Box
@@ -197,10 +245,31 @@ export const BankSettings = ({ initialBanks, onSave }: BankSettingsProps) => {
                   borderWidth="1px"
                   borderColor="gray.100"
                   justify="space-between"
+                  gap={3}
                 >
-                  <Text fontSize="sm" fontWeight="medium">
+                  <Text fontSize="sm" fontWeight="medium" flex="1">
                     {bank}
                   </Text>
+                  <HStack gap={2}>
+                    <Text fontSize="xs" color="gray.500" whiteSpace="nowrap">
+                      Opening ₹
+                    </Text>
+                    <Input
+                      size="xs"
+                      type="number"
+                      w="130px"
+                      bg="white"
+                      disabled={!isEditing}
+                      value={bankOpenings[bank] ?? "0"}
+                      onChange={(e) =>
+                        setBankOpenings({
+                          ...bankOpenings,
+                          [bank]: e.target.value,
+                        })
+                      }
+                      onWheel={(e) => (e.target as HTMLInputElement).blur()}
+                    />
+                  </HStack>
                   {isEditing && (
                     <IconButton
                       size="xs"

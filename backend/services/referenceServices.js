@@ -17,6 +17,11 @@ export const createNewReference = async (data, creator, user) => {
   const isSuperAdminAction = user.role === "SUPER_ADMIN";
   const id = uuidv4();
 
+  const openingPoints = Math.max(
+    0,
+    Math.round(Number(data.openingPoints ?? data.points ?? 0) || 0),
+  );
+
   const referenceData = {
     id,
     referenceNumber: data.referenceNumber,
@@ -24,11 +29,13 @@ export const createNewReference = async (data, creator, user) => {
     email: data.email || null,
     mobile: data.mobile,
     address: data.address || null,
-    points: data.points || 0,
+    openingPoints,
+    points: openingPoints,
     redeemedPoints: data.redeemedPoints || 0,
     status: data.status || "Active",
     remarks: data.remarks || null,
     creator,
+    creatorName: user?.name || creator,
   };
 
   await repo.insertReferenceDB(referenceData);
@@ -186,6 +193,85 @@ export const getReferenceRedemptions = async (referenceId) => {
   return toCamelCase(redemptions);
 };
 
+export const getReferencePointsLedger = async (referenceId) => {
+  const ref = await repo.getReferenceByIdDB(referenceId);
+  if (!ref) throw new Error("REFERENCE_NOT_FOUND");
+  const ledger = await repo.getReferencePointsLedgerDB(referenceId);
+  return toCamelCase(ledger);
+};
+
+export const adjustPoints = async (referenceId, data, user) => {
+  if (!["ADMIN", "SUPER_ADMIN"].includes(user?.role)) {
+    throw new Error("FORBIDDEN");
+  }
+
+  const rawType = String(data.type || "").trim().toUpperCase();
+  const entryType =
+    rawType === "ADD" || rawType === "MANUAL_ADD"
+      ? "MANUAL_ADD"
+      : rawType === "SUBTRACT" || rawType === "MINUS" || rawType === "MANUAL_SUBTRACT"
+        ? "MANUAL_SUBTRACT"
+        : null;
+
+  if (!entryType) {
+    throw new Error("INVALID_ADJUSTMENT_TYPE");
+  }
+
+  const points = Math.round(Number(data.points));
+  if (!points || points <= 0) {
+    throw new Error("Points must be greater than 0");
+  }
+
+  const notes = String(data.notes || "").trim();
+  const transactionDate =
+    data.transactionDate || new Date().toISOString().split("T")[0];
+
+  const result = await repo.adjustReferencePointsTx({
+    id: uuidv4(),
+    referenceId,
+    entryType,
+    points,
+    notes:
+      notes ||
+      (entryType === "MANUAL_ADD"
+        ? "Direct points added by admin"
+        : "Direct points deducted by admin"),
+    transactionDate,
+    createdBy: user?.name || user?.id || "Admin",
+  });
+
+  emitGlobalUpdate(["References"]);
+
+  const targets = [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }];
+  if (user?.role !== "SUPER_ADMIN") {
+    targets.push({ target_type: "ROLE", target_value: "ADMIN" });
+  }
+
+  const actionLabel = entryType === "MANUAL_ADD" ? "+" : "-";
+  await processNewNotification(
+    {
+      type: "REFERENCE_POINTS_ADJUSTED",
+      title: `Reference Points Adjusted (${actionLabel}${points})`,
+      message: `${user?.name || "Admin"} (${user?.role}) adjusted ${result.referenceName} by ${actionLabel}${points} pts. ${notes ? `Reason: ${notes}` : ""}`,
+      reference_module: "references",
+      reference_id: referenceId,
+    },
+    targets,
+  );
+
+  return result;
+};
+
+export const removePointAdjustment = async (entryId, user) => {
+  if (!["ADMIN", "SUPER_ADMIN"].includes(user?.role)) {
+    throw new Error("FORBIDDEN");
+  }
+
+  const reverted = await repo.deletePointTransactionTx(entryId);
+  emitGlobalUpdate(["References"]);
+  return reverted;
+};
+
 export const getAllRedemptions = async () => {
   const redemptions = await repo.getAllRedemptionsDB();
   return toCamelCase(redemptions);
@@ -235,8 +321,11 @@ export const bulkImportReferences = async (file, user) => {
 
   const currentYear = new Date().getFullYear();
   const creatorId = user?.id || user?.userId || null;
+  const creatorLabel = user?.name || creatorId || "Import";
   const now = new Date();
+  const todayStr = now.toISOString().slice(0, 10);
   const formattedRows = [];
+  const ledgerRows = [];
   let skippedDuplicates = 0;
   let skippedInvalid = 0;
 
@@ -286,7 +375,21 @@ export const bulkImportReferences = async (file, user) => {
 
     const email = String(getAny("Email", "Email ID", "Mail")).trim().slice(0, 150) || null;
     const address = String(getAny("Address", "Location", "City")).trim() || null;
-    const points = Math.max(0, Math.round(parseNum(getAny("Points", "Total Points", "Reward Points"), 0)));
+    const rawOpening = getAny(
+      "Opening Points",
+      "Opening Balance",
+      "Opening Balance Points",
+      "Opening",
+    );
+    const rawTotal = getAny("Points", "Total Points", "Reward Points");
+    const openingPoints = Math.max(
+      0,
+      Math.round(parseNum(rawOpening !== "" ? rawOpening : rawTotal, 0)),
+    );
+    const points =
+      rawTotal !== ""
+        ? Math.max(openingPoints, Math.round(parseNum(rawTotal, 0)))
+        : openingPoints;
     const redeemedPoints = Math.max(
       0,
       Math.round(parseNum(getAny("Redeemed Points", "Redeemed"), 0)),
@@ -295,13 +398,15 @@ export const bulkImportReferences = async (file, user) => {
     const status = statusRaw === "inactive" ? "Inactive" : "Active";
     const remarks = String(getAny("Remarks", "Notes", "Note")).trim() || null;
 
+    const refId = uuidv4();
     formattedRows.push([
-      uuidv4(),
+      refId,
       refNo,
       name,
       email,
       mobile,
       address,
+      openingPoints,
       points,
       Math.min(redeemedPoints, points),
       status,
@@ -310,6 +415,18 @@ export const bulkImportReferences = async (file, user) => {
       now,
       now,
     ]);
+
+    if (openingPoints > 0) {
+      ledgerRows.push([
+        uuidv4(),
+        refId,
+        "OPENING",
+        openingPoints,
+        "Opening Balance (Excel Import)",
+        todayStr,
+        creatorLabel,
+      ]);
+    }
   }
 
   if (formattedRows.length === 0) {
@@ -319,7 +436,7 @@ export const bulkImportReferences = async (file, user) => {
     throw new Error("NO_VALID_ROWS");
   }
 
-  const affectedRows = await repo.bulkInsertReferencesDB(formattedRows);
+  const affectedRows = await repo.bulkInsertReferencesDB(formattedRows, ledgerRows);
   emitGlobalUpdate(["References"]);
 
   await processNewNotification(

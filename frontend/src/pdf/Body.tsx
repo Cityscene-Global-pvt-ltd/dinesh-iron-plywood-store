@@ -37,11 +37,12 @@ const styles = StyleSheet.create({
     textAlign: "center",
     fontSize: 9,
   },
-  colSno: { width: "6%" },
-  colDesc: { width: "30%", textAlign: "left", paddingLeft: 8 },
+  colSno: { width: "5%" },
+  colDesc: { width: "22%", textAlign: "left", paddingLeft: 8 },
+  colModel: { width: "11%", textAlign: "center", paddingHorizontal: 2 },
   colQty: { width: "8%", textAlign: "center" },
   colRate: { width: "14%", textAlign: "right", paddingRight: 6 },
-  colDisc: { width: "10%", textAlign: "right", paddingRight: 6 },
+  colDisc: { width: "8%", textAlign: "right", paddingRight: 6 },
   colCgst: { width: "8%", textAlign: "right" },
   colSgst: { width: "8%", textAlign: "right" },
   colIgst: { width: "16%", textAlign: "right" },
@@ -211,7 +212,8 @@ const Body: React.FC<BodyProps> = ({
       <View style={styles.table}>
         <View style={styles.tableHeader} wrap={false}>
           <Text style={styles.colSno}>S.No</Text>
-          <Text style={styles.colDesc}>Item & hsn</Text>
+          <Text style={styles.colDesc}>Item</Text>
+          <Text style={styles.colModel}>Model</Text>
           <Text style={styles.colQty}>Qty</Text>
           <View style={styles.colRate}>
             <Text>Rate (After Disc)</Text>
@@ -232,10 +234,13 @@ const Body: React.FC<BodyProps> = ({
             <Text style={styles.colSno}>{index + 1}</Text>
             <View style={styles.colDesc}>
               <Text style={{ fontWeight: "bold" }}>{item.name}</Text>
-              <Text style={{ fontSize: 7, color: "#6b7280" }}>
-                HSN: {item.hsn}
-              </Text>
+              {item.hsn ? (
+                <Text style={{ fontSize: 7, color: "#6b7280" }}>
+                  HSN: {item.hsn}
+                </Text>
+              ) : null}
             </View>
+            <Text style={styles.colModel}>{item.model || "-"}</Text>
             <Text style={styles.colQty}>
               {item.qty} {item.selectedUnit || item.unit || ""}
             </Text>

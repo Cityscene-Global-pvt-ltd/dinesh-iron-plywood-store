@@ -25,6 +25,7 @@ import { ReferenceTable } from "@/components/references/ReferenceTable";
 import { ReferenceModal } from "@/components/references/ReferenceModal";
 import { RedeemModal } from "@/components/references/RedeemModal";
 import { RedemptionHistoryModal } from "@/components/references/RedemptionHistoryModal";
+import { AdjustPointsModal } from "@/components/references/AdjustPointsModal";
 import { AllRedemptionsTable } from "@/components/references/AllRedemptionsTable";
 import { Reference, RedemptionRecord } from "@/types/references";
 import {
@@ -82,6 +83,26 @@ export const References = () => {
   // History modal state
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [refForHistory, setRefForHistory] = useState<Reference | null>(null);
+
+  // Adjust points modal state (Admin / Super Admin only)
+  const [isAdjustOpen, setIsAdjustOpen] = useState(false);
+  const [refToAdjust, setRefToAdjust] = useState<Reference | null>(null);
+
+  const liveRefForHistory = useMemo(() => {
+    if (!refForHistory) return null;
+    return (
+      allReferences.find((r: Reference) => r.id === refForHistory.id) ||
+      refForHistory
+    );
+  }, [allReferences, refForHistory]);
+
+  const liveRefToAdjust = useMemo(() => {
+    if (!refToAdjust) return null;
+    return (
+      allReferences.find((r: Reference) => r.id === refToAdjust.id) ||
+      refToAdjust
+    );
+  }, [allReferences, refToAdjust]);
 
   // Filtered References
   const filteredReferences = useMemo(() => {
@@ -154,6 +175,11 @@ export const References = () => {
   const handleOpenHistory = (ref: Reference) => {
     setRefForHistory(ref);
     setIsHistoryOpen(true);
+  };
+
+  const handleOpenAdjustPoints = (ref: Reference) => {
+    setRefToAdjust(ref);
+    setIsAdjustOpen(true);
   };
 
   const handleSubmit = async (data: Reference) => {
@@ -459,6 +485,7 @@ export const References = () => {
                 onEdit={(ref) => handleOpenModal("edit", ref)}
                 onDelete={handleDeleteClick}
                 onRedeem={handleOpenRedeem}
+                onAdjustPoints={handleOpenAdjustPoints}
                 onHistory={handleOpenHistory}
                 isLoading={isReferencesLoading}
               />
@@ -513,14 +540,30 @@ export const References = () => {
         reference={refToRedeem}
       />
 
-      {/* Reference Redemption History Modal */}
+      {/* Reference Points Ledger & Redemption History Modal */}
       <RedemptionHistoryModal
         isOpen={isHistoryOpen}
         onClose={() => {
           setIsHistoryOpen(false);
           setRefForHistory(null);
         }}
-        reference={refForHistory}
+        reference={liveRefForHistory}
+        disableClose={isAdjustOpen}
+        onAdjustPoints={() => {
+          if (liveRefForHistory) {
+            handleOpenAdjustPoints(liveRefForHistory);
+          }
+        }}
+      />
+
+      {/* Admin / Super Admin Direct Add / Minus Points Modal */}
+      <AdjustPointsModal
+        isOpen={isAdjustOpen}
+        onClose={() => {
+          setIsAdjustOpen(false);
+          setRefToAdjust(null);
+        }}
+        reference={liveRefToAdjust}
       />
 
       {/* Delete Confirmation Dialog */}

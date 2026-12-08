@@ -429,7 +429,11 @@ export const SalesModal = ({
       (products || []).filter(
         (p) =>
           (p.name || "").toLowerCase().includes(productSearch.toLowerCase()) ||
-          (p.hsn || "").toLowerCase().includes(productSearch.toLowerCase()),
+          (p.hsn || "").toLowerCase().includes(productSearch.toLowerCase()) ||
+          (p.model || "").toLowerCase().includes(productSearch.toLowerCase()) ||
+          (p.code || "").toLowerCase().includes(productSearch.toLowerCase()) ||
+          (p.company || "").toLowerCase().includes(productSearch.toLowerCase()) ||
+          (p.trade || p.type || "").toLowerCase().includes(productSearch.toLowerCase()),
       ),
     [products, productSearch],
   );
@@ -443,6 +447,8 @@ export const SalesModal = ({
     items: filteredProducts.map((p) => ({
       label: p.name || "Unknown",
       value: p.id || "",
+      model: p.model || "",
+      code: p.code || "",
       size: p.size || "",
       color: p.color || "",
       hsn: p.hsn || "",
@@ -574,6 +580,7 @@ export const SalesModal = ({
       productId: product.id,
       lineId,
       name: product.name || "Unknown Product",
+      model: product.model || "",
       description: "",
       hsn: product.hsn || "",
       size: product.size || "",
@@ -1834,7 +1841,10 @@ export const SalesModal = ({
                     {productCollection.items.map((i) => (
                       <SelectItem key={i.value} item={i}>
                         <Text textTransform="uppercase" whiteSpace="normal" wordBreak="break-word">
-                          {i.label} ({i.hsn}) {i.size ? `- ${i.size}` : ""}{" "}
+                          {i.label}
+                          {(i as any).model ? ` [${(i as any).model}]` : ""}
+                          {i.hsn ? ` (${i.hsn})` : ""}
+                          {i.size ? ` - ${i.size}` : ""}{" "}
                           {i.unit ? `- ${i.unit}` : ""}
                           {(i as any).altUnit ? ` / ${(i as any).altUnit}` : ""}
                           {i.color ? `- ${i.color}` : ""}
@@ -1895,9 +1905,14 @@ export const SalesModal = ({
                           </b>
                         </Text>
                       )}
-                      {(isView || isEdit) && (
+                      {(item.model || ((isView || isEdit) && item.hsn)) && (
                         <Text fontSize="xs" color="gray.500">
-                          HSN: {item.hsn}
+                          {[
+                            item.model ? `Model: ${item.model}` : "",
+                            (isView || isEdit) && item.hsn ? `HSN: ${item.hsn}` : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" | ")}
                         </Text>
                       )}
                       {!isView ? (

@@ -1,14 +1,15 @@
 import db from "../config/db.js";
 
-export const fetchAllProductsDB = async (canShowAll) => {
+export const fetchAllProductsDB = async () => {
   try {
     const [products] = await db.query(`
       SELECT 
-        id, hsn, name, category, type, unit, alt_unit, alt_unit_conversion, inventory_type, 
+        id, hsn, name, category, type, COALESCE(trade, type) AS trade,
+        model, code, company, DATE_FORMAT(expiry_date, '%Y-%m-%d') AS expiry_date,
+        unit, alt_unit, alt_unit_conversion, inventory_type, 
         size, color, available_stock, min_stock_threshold, buying_price, 
         selling_price, last_sold_price, conversion_rate, created_by, created_at, updated_at 
       FROM inventory 
-      WHERE ${canShowAll ? "1=1" : "inventory_type = 'PAKKA'"}
       ORDER BY created_at DESC
     `);
     return products;
@@ -18,13 +19,13 @@ export const fetchAllProductsDB = async (canShowAll) => {
       console.warn("[InventoryRepo] Column missing in inventory table, running legacy query fallback:", err.message);
       const [products] = await db.query(`
         SELECT 
-          id, hsn, name, category, type, unit,
-          NULL as alt_unit, NULL as alt_unit_conversion,
+          id, hsn, name, category, type, type AS trade,
+          NULL AS model, NULL AS code, NULL AS company, NULL AS expiry_date,
+          unit, NULL as alt_unit, NULL as alt_unit_conversion,
           inventory_type, size, color, available_stock,
           NULL as min_stock_threshold, buying_price, selling_price,
           NULL as last_sold_price, conversion_rate, created_by, created_at, updated_at 
         FROM inventory 
-        WHERE ${canShowAll ? "1=1" : "inventory_type = 'PAKKA'"}
         ORDER BY created_at DESC
       `);
       return products;
@@ -33,11 +34,15 @@ export const fetchAllProductsDB = async (canShowAll) => {
   }
 };
 
-export const getProductByIdDB = async (id, canShowAll) => {
+export const getProductByIdDB = async (id) => {
   const query = `
-    SELECT * FROM inventory 
-    WHERE id = ? 
-    AND (${canShowAll ? "1=1" : "inventory_type = 'PAKKA'"})
+    SELECT id, hsn, name, category, type, COALESCE(trade, type) AS trade,
+      model, code, company, DATE_FORMAT(expiry_date, '%Y-%m-%d') AS expiry_date,
+      unit, alt_unit, alt_unit_conversion, inventory_type, size, color,
+      available_stock, min_stock_threshold, buying_price, selling_price,
+      last_sold_price, conversion_rate, created_by, created_at, updated_at
+    FROM inventory 
+    WHERE id = ?
   `;
   const [rows] = await db.query(query, [id]);
   return rows[0];
@@ -46,8 +51,9 @@ export const getProductByIdDB = async (id, canShowAll) => {
 export const insertProductDB = async (data) => {
   const checkQuery = `
     SELECT id FROM inventory 
-    WHERE name = ? AND hsn = ? AND category = ? AND type = ? 
-    AND inventory_type = ? AND size = ? AND color = ? AND unit = ?
+    WHERE name <=> ? AND hsn <=> ? AND category <=> ? AND COALESCE(trade, type) <=> ? 
+    AND model <=> ? AND code <=> ? AND company <=> ?
+    AND size <=> ? AND color <=> ? AND unit <=> ?
     LIMIT 1
   `;
 
@@ -55,8 +61,10 @@ export const insertProductDB = async (data) => {
     data.name,
     data.hsn,
     data.category,
-    data.type,
-    data.inventoryType,
+    data.trade,
+    data.model,
+    data.code,
+    data.company,
     data.size,
     data.color,
     data.unit,
@@ -68,11 +76,11 @@ export const insertProductDB = async (data) => {
 
   const query = `
     INSERT INTO inventory (
-      id, hsn, name, category, type, inventory_type, 
+      id, hsn, name, category, type, trade, model, code, company, expiry_date, inventory_type, 
       size, color, unit, alt_unit, alt_unit_conversion, available_stock, min_stock_threshold, buying_price, 
       selling_price, conversion_rate, created_by, created_at, updated_at
     ) 
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
   `;
 
   await db.query(query, [
@@ -80,8 +88,13 @@ export const insertProductDB = async (data) => {
     data.hsn,
     data.name,
     data.category,
-    data.type,
-    data.inventoryType,
+    data.trade,
+    data.trade,
+    data.model,
+    data.code,
+    data.company,
+    data.expiryDate,
+    data.inventoryType || "PAKKA",
     data.size,
     data.color,
     data.unit,
@@ -100,7 +113,8 @@ export const updateProductDB = async (id, data) => {
   const query = `
     UPDATE inventory 
     SET 
-      hsn = ?, name = ?, category = ?, type = ?, 
+      hsn = ?, name = ?, category = ?, type = ?, trade = ?,
+      model = ?, code = ?, company = ?, expiry_date = ?,
       inventory_type = ?, size = ?, color = ?, unit = ?, 
       alt_unit = ?, alt_unit_conversion = ?,
       available_stock = ?, min_stock_threshold = ?, buying_price = ?, 
@@ -111,8 +125,13 @@ export const updateProductDB = async (id, data) => {
     data.hsn,
     data.name,
     data.category,
-    data.type,
-    data.inventoryType,
+    data.trade,
+    data.trade,
+    data.model,
+    data.code,
+    data.company,
+    data.expiryDate,
+    data.inventoryType || "PAKKA",
     data.size,
     data.color,
     data.unit,
@@ -170,7 +189,7 @@ export const checkLowStockThresholdsDB = async (productIds, canShowAll) => {
 export const bulkInsertInventoryDB = async (dataArray) => {
   const query = `
     INSERT INTO inventory 
-    (id, hsn, name, category, type, inventory_type, unit, size, color, available_stock, min_stock_threshold, buying_price, selling_price, conversion_rate, created_by, alt_unit, alt_unit_conversion) 
+    (id, hsn, name, category, type, trade, model, code, company, expiry_date, inventory_type, unit, size, color, available_stock, min_stock_threshold, buying_price, selling_price, conversion_rate, created_by, alt_unit, alt_unit_conversion) 
     VALUES ?
   `;
 

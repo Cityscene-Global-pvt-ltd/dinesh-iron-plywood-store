@@ -53,6 +53,7 @@ export const getSuppliersData = async (canShowAll) => {
      JOIN sales s ON sp.sale_id = s.id
      WHERE sp.recipient_type = 'SUPPLIER'
        AND sp.supplier_id IS NOT NULL
+       AND (sp.cheque_status IS NULL OR sp.cheque_status != 'BOUNCED')
        AND ${canShowAll ? "1=1" : "s.sale_type = 'PAKKA'"}
      UNION ALL
      SELECT
@@ -159,34 +160,6 @@ export const deleteSupplierFromDB = async (id) => {
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();
-
-    const [ledgerEntries] = await connection.query(
-      "SELECT id FROM internal_ledgers WHERE entity_id = ? AND entity_type = 'SUPPLIER'",
-      [id],
-    );
-
-    if (ledgerEntries.length > 0) {
-      const ledgerIds = ledgerEntries.map((l) => l.id);
-
-      const [intPayRows] = await connection.query(
-        "SELECT id FROM internal_payments WHERE ledger_id IN (?)",
-        [ledgerIds],
-      );
-      await deleteAutoBankVouchersByIdsTx(
-        connection,
-        "INTERNAL_PAYMENT",
-        intPayRows.map((p) => p.id),
-      );
-
-      await connection.query(
-        "DELETE FROM internal_payments WHERE ledger_id IN (?)",
-        [ledgerIds],
-      );
-
-      await connection.query("DELETE FROM internal_ledgers WHERE id IN (?)", [
-        ledgerIds,
-      ]);
-    }
 
     const [supPayRows] = await connection.query(
       "SELECT id FROM supplier_payments WHERE supplier_id = ?",
@@ -570,11 +543,15 @@ export const insertSupplierBillTx = async (
         paymentData.bankName,
         paymentData.amount,
       );
+      const isBillCheque = String(paymentData.method || "").trim().toUpperCase() === "CHEQUE";
+      const billChequeStatus = isBillCheque ? (paymentData.chequeStatus || "PENDING") : null;
+      const billChequeDate = isBillCheque ? (paymentData.chequeDate || billData.billDate) : null;
+      const billClearingDate = isBillCheque && billChequeStatus === "CLEARED" ? (paymentData.clearingDate || billChequeDate) : null;
       const paymentId = uuidv4();
       await connection.query(
         `INSERT INTO supplier_payments (
-          id, supplier_id, bill_id, amount, method, bank_name, payment_date, reference_number, created_by
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          id, supplier_id, bill_id, amount, method, bank_name, payment_date, reference_number, cheque_status, cheque_date, clearing_date, created_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           paymentId,
           billData.supplierId,
@@ -584,6 +561,9 @@ export const insertSupplierBillTx = async (
           paymentData.bankName || null,
           billData.billDate,
           paymentData.reference,
+          billChequeStatus,
+          billChequeDate,
+          billClearingDate,
           billData.created_by,
         ],
       );
@@ -600,24 +580,14 @@ export const insertSupplierBillTx = async (
         particulars: `Purchase Bill ${billData.billNumber} - ${paymentData.supplierName || "Supplier"}`,
         narration: `Initial payment for purchase bill ${billData.billNumber}`,
         userId: billData.created_by,
+        relatedEntityType: billData.supplierId ? "SUPPLIER" : "NONE",
+        relatedEntityId: billData.supplierId || null,
+        chequeStatus: billChequeStatus,
+        chequeDate: billChequeDate,
+        clearingDate: billClearingDate,
+        chequePartyBank: paymentData.chequePartyBank || null,
       });
     }
-    if (Number(billData.discount) > 0) {
-      await connection.query(
-        `INSERT INTO internal_ledgers (
-          id, entity_type, entity_id, bill_id, amount, created_by
-        ) VALUES (?, ?, ?, ?, ?, ?)`,
-        [
-          uuidv4(),
-          "SUPPLIER",
-          billData.supplierId,
-          billData.id,
-          billData.discount,
-          billData.created_by,
-        ],
-      );
-    }
-
     if (billData.purchaseOrderId) {
       await connection.query(
         `UPDATE supplier_orders SET is_billed = 1 WHERE id = ?`,
@@ -647,10 +617,15 @@ export const addBillPaymentTx = async (data) => {
       data.amount,
     );
 
+    const isPayCheque = String(data.method || "").trim().toUpperCase() === "CHEQUE";
+    const payChequeStatus = isPayCheque ? (data.chequeStatus || "PENDING") : null;
+    const payChequeDate = isPayCheque ? (data.chequeDate || data.paymentDate) : null;
+    const payClearingDate = isPayCheque && payChequeStatus === "CLEARED" ? (data.clearingDate || payChequeDate) : null;
+
     await connection.query(
       `INSERT INTO supplier_payments 
-      (id, bill_id, supplier_id, amount, method, bank_name, payment_date, reference_number, created_by, created_at) 
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+      (id, bill_id, supplier_id, amount, method, bank_name, payment_date, reference_number, cheque_status, cheque_date, clearing_date, created_by, created_at) 
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
       [
         data.paymentId,
         data.billId,
@@ -660,6 +635,9 @@ export const addBillPaymentTx = async (data) => {
         data.bankName || null,
         data.paymentDate,
         data.referenceNumber || null,
+        payChequeStatus,
+        payChequeDate,
+        payClearingDate,
         data.creator || null,
       ],
     );
@@ -695,6 +673,12 @@ export const addBillPaymentTx = async (data) => {
       particulars: `Supplier Payment - ${supName} (Bill ${billNum})`,
       narration: data.remarks || `Payment for supplier bill ${billNum}`,
       userId: data.creator,
+      relatedEntityType: data.supplierId ? "SUPPLIER" : "NONE",
+      relatedEntityId: data.supplierId || null,
+      chequeStatus: payChequeStatus,
+      chequeDate: payChequeDate,
+      clearingDate: payClearingDate,
+      chequePartyBank: data.chequePartyBank || null,
     });
 
     await connection.commit();

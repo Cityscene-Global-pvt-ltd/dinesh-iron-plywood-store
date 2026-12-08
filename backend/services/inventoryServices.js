@@ -21,13 +21,19 @@ export const getFormattedProducts = async (user) => {
 export const createNewProduct = async (data, creator, user) => {
   const isSuperAdminAction = user.role === "SUPER_ADMIN";
   const id = uuidv4();
+  const tradeValue = String(data.trade ?? data.type ?? "").trim() || null;
 
   const formattedData = {
     id,
     hsn: String(data.hsn || "").trim().toUpperCase(),
     name: String(data.name || "").toLowerCase().trim(),
     category: data.category || null,
-    type: data.type || null,
+    type: tradeValue,
+    trade: tradeValue,
+    model: String(data.model || "").trim() || null,
+    code: String(data.code || "").trim() || null,
+    company: String(data.company || "").trim() || null,
+    expiryDate: parseDateToSql(data.expiryDate),
     inventoryType: data.inventoryType || "PAKKA",
     size: data.size || null,
     color: data.color || null,
@@ -78,11 +84,18 @@ export const modifyProduct = async (id, data, user) => {
   const oldProduct = toCamelCase(oldData);
   if (!oldProduct) throw new Error("PRODUCT_NOT_FOUND");
 
+  const tradeValue = String(data.trade ?? data.type ?? "").trim() || null;
+
   const formattedData = {
     hsn: String(data.hsn || "").trim().toUpperCase(),
     name: String(data.name || "").toLowerCase().trim(),
     category: data.category || null,
-    type: data.type || null,
+    type: tradeValue,
+    trade: tradeValue,
+    model: String(data.model || "").trim() || null,
+    code: String(data.code || "").trim() || null,
+    company: String(data.company || "").trim() || null,
+    expiryDate: parseDateToSql(data.expiryDate),
     inventoryType: data.inventoryType || "PAKKA",
     size: data.size || null,
     color: data.color || null,
@@ -203,6 +216,30 @@ const parseNum = (val, fallback = 0) => {
   return Number.isFinite(num) ? num : fallback;
 };
 
+const parseDateToSql = (val) => {
+  if (val === null || val === undefined || val === "") return null;
+  if (val instanceof Date && !Number.isNaN(val.getTime())) {
+    return val.toISOString().slice(0, 10);
+  }
+  if (typeof val === "number" && Number.isFinite(val)) {
+    const excelMs = Math.round((val - 25569) * 86400 * 1000);
+    const d = new Date(excelMs);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+  }
+  const str = String(val).trim();
+  if (!str) return null;
+  const isoMatch = str.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (isoMatch) {
+    return `${isoMatch[1]}-${isoMatch[2].padStart(2, "0")}-${isoMatch[3].padStart(2, "0")}`;
+  }
+  const dmyMatch = str.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+  if (dmyMatch) {
+    return `${dmyMatch[3]}-${dmyMatch[2].padStart(2, "0")}-${dmyMatch[1].padStart(2, "0")}`;
+  }
+  const parsed = new Date(str);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString().slice(0, 10);
+};
+
 const parseRelation = (val) => {
   if (val === null || val === undefined || val === "") return null;
   const direct = parseNum(val, null);
@@ -306,10 +343,18 @@ export const bulkImportInventory = async (file, user) => {
       .slice(0, 255);
     if (!name) continue;
 
-    const hsn = String(getAny("HSN", "HSN Code", "HSN/SAC", "Code"))
+    const hsn = String(getAny("HSN", "HSN Code", "HSN/SAC"))
       .trim()
       .toUpperCase()
       .slice(0, 20);
+    const category = String(getAny("Category", "Cat", "Group")).trim().slice(0, 50) || null;
+    const trade =
+      String(getAny("Trade", "Type", "Product Type", "Sub Category")).trim().slice(0, 100) ||
+      null;
+    const model = String(getAny("Model", "Model No", "Model Number")).trim().slice(0, 100) || null;
+    const code = String(getAny("Code", "Item Code", "Product Code", "SKU")).trim().slice(0, 100) || null;
+    const company = String(getAny("Company", "Brand", "Make", "Manufacturer")).trim().slice(0, 100) || null;
+    const expiryDate = parseDateToSql(getAny("Expiry Date", "Expiry", "Exp Date", "Exp"));
     const stock = parseNum(
       getAny(
         "Stock",
@@ -359,8 +404,13 @@ export const bulkImportInventory = async (file, user) => {
       uuidv4(),
       hsn,
       name.toLowerCase(),
-      String(getAny("Category", "Cat", "Group", "Company", "Brand")).trim().slice(0, 50) || null,
-      String(getAny("Type", "Product Type", "Sub Category", "Model")).trim().slice(0, 100) || null,
+      category,
+      trade,
+      trade,
+      model,
+      code,
+      company,
+      expiryDate,
       inventoryType,
       String(getAny("Unit", "UOM", "Base Unit", "Primary Unit")).trim().slice(0, 50) || "PCS",
       String(getAny("Size", "Dimension")).trim().slice(0, 50) || null,

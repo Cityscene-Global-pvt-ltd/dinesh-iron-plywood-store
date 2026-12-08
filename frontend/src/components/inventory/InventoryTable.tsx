@@ -16,8 +16,9 @@ const InventoryTable = ({
 
   const columns = [
     { label: "S.No", align: "start" as const },
-    { label: "Name", align: "start" as const },
-    { label: "HSN", align: "start" as const },
+    { label: "Name & Model", align: "start" as const },
+    { label: "Trade / Company", align: "start" as const },
+    { label: "HSN / Code", align: "start" as const },
     { label: "Stock", align: "start" as const },
     { label: "Price", align: "start" as const },
     { label: "Action", align: "center" as const },
@@ -52,23 +53,52 @@ const InventoryTable = ({
                 fontWeight="bold"
                 textTransform="uppercase"
               >
-                <HStack gap={2} wrap="wrap">
-                  <Text>
-                    {product.name}
-                    {product.size ? ` (${product.size})` : ""}{" "}
-                    {product.unit ? `(${product.unit})` : ""}
-                    {product.altUnit ? ` / ${product.altUnit}` : ""}
-                    {product.color ? ` (${product.color})` : ""}
-                  </Text>
-                  {isLowStock && (
-                    <Badge colorPalette="red" variant="subtle" size="xs">
-                      Low Stock (≤{threshold})
-                    </Badge>
+                <Stack gap={0.5}>
+                  <HStack gap={2} wrap="wrap">
+                    <Text>
+                      {product.name}
+                      {product.size ? ` (${product.size})` : ""}{" "}
+                      {product.unit ? `(${product.unit})` : ""}
+                      {product.altUnit ? ` / ${product.altUnit}` : ""}
+                      {product.color ? ` (${product.color})` : ""}
+                    </Text>
+                    {product.model && (
+                      <Badge colorPalette="purple" variant="subtle" size="xs">
+                        {product.model}
+                      </Badge>
+                    )}
+                    {isLowStock && (
+                      <Badge colorPalette="red" variant="subtle" size="xs">
+                        Low Stock (≤{threshold})
+                      </Badge>
+                    )}
+                  </HStack>
+                  {product.expiryDate && (
+                    <Text fontSize="2xs" color="gray.500" fontWeight="normal">
+                      Exp: {String(product.expiryDate).slice(0, 10)}
+                    </Text>
                   )}
-                </HStack>
+                </Stack>
               </Table.Cell>
-              <Table.Cell py={4} px={4}>
-                {product.hsn}
+              <Table.Cell py={4} px={4} fontSize="xs">
+                <Stack gap={0}>
+                  <Text fontWeight="medium" textTransform="uppercase">
+                    {product.trade || product.type || "-"}
+                  </Text>
+                  <Text color="gray.500" textTransform="uppercase">
+                    {[product.category, product.company].filter(Boolean).join(" • ") || "-"}
+                  </Text>
+                </Stack>
+              </Table.Cell>
+              <Table.Cell py={4} px={4} fontSize="xs">
+                <Stack gap={0}>
+                  <Text>{product.hsn || "-"}</Text>
+                  {product.code && (
+                    <Text color="blue.600" fontWeight="semibold">
+                      Code: {product.code}
+                    </Text>
+                  )}
+                </Stack>
               </Table.Cell>
               <Table.Cell py={4} px={4} fontWeight="extrabold">
                 <Stack gap={0}>

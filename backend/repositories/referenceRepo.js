@@ -1,4 +1,5 @@
 import db from "../config/db.js";
+import { v4 as uuidv4 } from "uuid";
 import {
   assertBankIfConfigured,
   deleteAutoBankVoucherTx,
@@ -20,25 +21,57 @@ export const getReferenceByIdDB = async (id) => {
 };
 
 export const insertReferenceDB = async (data) => {
-  const query = `
-    INSERT INTO \`references\` (
-      id, reference_number, name, email, mobile, address, 
-      points, redeemed_points, status, remarks, created_by, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
-  `;
-  await db.query(query, [
-    data.id,
-    data.referenceNumber,
-    data.name,
-    data.email,
-    data.mobile,
-    data.address,
-    data.points,
-    data.redeemedPoints,
-    data.status,
-    data.remarks,
-    data.creator,
-  ]);
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+
+    const openingPoints = Math.max(0, Math.round(Number(data.openingPoints) || 0));
+    const totalPoints = Math.max(openingPoints, Math.round(Number(data.points ?? openingPoints) || 0));
+
+    await connection.query(
+      `INSERT INTO \`references\` (
+        id, reference_number, name, email, mobile, address,
+        opening_points, points, redeemed_points, status, remarks, created_by, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
+      [
+        data.id,
+        data.referenceNumber,
+        data.name,
+        data.email,
+        data.mobile,
+        data.address,
+        openingPoints,
+        totalPoints,
+        data.redeemedPoints || 0,
+        data.status,
+        data.remarks,
+        data.creator,
+      ],
+    );
+
+    if (openingPoints > 0) {
+      await connection.query(
+        `INSERT INTO reference_point_transactions (
+          id, reference_id, entry_type, points, notes, transaction_date, created_by
+        ) VALUES (?, ?, 'OPENING', ?, ?, ?, ?)`,
+        [
+          uuidv4(),
+          data.id,
+          openingPoints,
+          "Opening Balance",
+          new Date().toISOString().slice(0, 10),
+          data.creatorName || data.creator || null,
+        ],
+      );
+    }
+
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 };
 
 export const updateReferenceDB = async (id, data) => {
@@ -63,10 +96,24 @@ export const updateReferenceDB = async (id, data) => {
 };
 
 export const deleteReferenceDB = async (id) => {
-  const [result] = await db.query(`DELETE FROM \`references\` WHERE id = ?`, [
-    id,
-  ]);
-  return result.affectedRows;
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+    await connection.query(
+      `DELETE FROM reference_point_transactions WHERE reference_id = ?`,
+      [id],
+    );
+    const [result] = await connection.query(`DELETE FROM \`references\` WHERE id = ?`, [
+      id,
+    ]);
+    await connection.commit();
+    return result.affectedRows;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 };
 
 export const redeemReferencePointsTx = async (redemptionData) => {
@@ -223,19 +270,226 @@ export const getExistingReferenceKeysDB = async () => {
   return rows;
 };
 
-export const bulkInsertReferencesDB = async (dataArray) => {
-  const query = `
-    INSERT INTO \`references\` (
-      id, reference_number, name, email, mobile, address,
-      points, redeemed_points, status, remarks, created_by, created_at, updated_at
-    ) VALUES ?
-  `;
-  let totalAffected = 0;
-  const chunkSize = 500;
-  for (let i = 0; i < dataArray.length; i += chunkSize) {
-    const chunk = dataArray.slice(i, i + chunkSize);
-    const [result] = await db.query(query, [chunk]);
-    totalAffected += result.affectedRows;
+export const bulkInsertReferencesDB = async (dataArray, ledgerArray = []) => {
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+
+    const query = `
+      INSERT INTO \`references\` (
+        id, reference_number, name, email, mobile, address,
+        opening_points, points, redeemed_points, status, remarks, created_by, created_at, updated_at
+      ) VALUES ?
+    `;
+    let totalAffected = 0;
+    const chunkSize = 500;
+    for (let i = 0; i < dataArray.length; i += chunkSize) {
+      const chunk = dataArray.slice(i, i + chunkSize);
+      const [result] = await connection.query(query, [chunk]);
+      totalAffected += result.affectedRows;
+    }
+
+    if (ledgerArray.length > 0) {
+      const ledgerQuery = `
+        INSERT INTO reference_point_transactions (
+          id, reference_id, entry_type, points, notes, transaction_date, created_by
+        ) VALUES ?
+      `;
+      for (let i = 0; i < ledgerArray.length; i += chunkSize) {
+        const chunk = ledgerArray.slice(i, i + chunkSize);
+        await connection.query(ledgerQuery, [chunk]);
+      }
+    }
+
+    await connection.commit();
+    return totalAffected;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
   }
-  return totalAffected;
+};
+
+export const adjustReferencePointsTx = async ({
+  id,
+  referenceId,
+  entryType,
+  points,
+  notes,
+  transactionDate,
+  createdBy,
+}) => {
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+
+    const [refRows] = await connection.query(
+      `SELECT id, name, points, redeemed_points FROM \`references\` WHERE id = ? FOR UPDATE`,
+      [referenceId],
+    );
+    if (refRows.length === 0) {
+      throw new Error("REFERENCE_NOT_FOUND");
+    }
+
+    const ref = refRows[0];
+    const currentPoints = Number(ref.points || 0);
+    const redeemedPoints = Number(ref.redeemed_points || 0);
+    const availablePoints = currentPoints - redeemedPoints;
+    const adjustAmt = Math.round(Number(points) || 0);
+
+    if (adjustAmt <= 0) {
+      throw new Error("Points adjustment must be greater than 0");
+    }
+
+    let updatedPoints = currentPoints;
+    if (entryType === "MANUAL_SUBTRACT") {
+      if (adjustAmt > availablePoints) {
+        throw new Error(
+          `INSUFFICIENT_POINTS: Available points are ${availablePoints}, cannot subtract ${adjustAmt}`,
+        );
+      }
+      updatedPoints = currentPoints - adjustAmt;
+    } else if (entryType === "MANUAL_ADD") {
+      updatedPoints = currentPoints + adjustAmt;
+    } else {
+      throw new Error("INVALID_ADJUSTMENT_TYPE");
+    }
+
+    await connection.query(
+      `UPDATE \`references\` SET points = ?, updated_at = NOW() WHERE id = ?`,
+      [updatedPoints, referenceId],
+    );
+
+    await connection.query(
+      `INSERT INTO reference_point_transactions (
+        id, reference_id, entry_type, points, notes, transaction_date, created_by
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id || uuidv4(),
+        referenceId,
+        entryType,
+        adjustAmt,
+        notes || null,
+        transactionDate,
+        createdBy || null,
+      ],
+    );
+
+    await connection.commit();
+    return {
+      referenceId,
+      referenceName: ref.name,
+      entryType,
+      points: adjustAmt,
+      totalPoints: updatedPoints,
+      availablePoints: updatedPoints - redeemedPoints,
+    };
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+};
+
+export const deletePointTransactionTx = async (entryId) => {
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+
+    const [rows] = await connection.query(
+      `SELECT * FROM reference_point_transactions WHERE id = ? FOR UPDATE`,
+      [entryId],
+    );
+    if (rows.length === 0) {
+      throw new Error("POINT_ENTRY_NOT_FOUND");
+    }
+
+    const entry = rows[0];
+    if (!["MANUAL_ADD", "MANUAL_SUBTRACT"].includes(entry.entry_type)) {
+      throw new Error("ENTRY_NOT_REVERTIBLE");
+    }
+
+    const [refRows] = await connection.query(
+      `SELECT id, points, redeemed_points FROM \`references\` WHERE id = ? FOR UPDATE`,
+      [entry.reference_id],
+    );
+    if (refRows.length === 0) {
+      throw new Error("REFERENCE_NOT_FOUND");
+    }
+
+    const ref = refRows[0];
+    const currentPoints = Number(ref.points || 0);
+    const redeemedPoints = Number(ref.redeemed_points || 0);
+    const entryPoints = Number(entry.points || 0);
+
+    let updatedPoints = currentPoints;
+    if (entry.entry_type === "MANUAL_ADD") {
+      if (currentPoints - entryPoints < redeemedPoints) {
+        throw new Error("CANNOT_REVERT_ALREADY_REDEEMED");
+      }
+      updatedPoints = currentPoints - entryPoints;
+    } else {
+      updatedPoints = currentPoints + entryPoints;
+    }
+
+    await connection.query(
+      `UPDATE \`references\` SET points = ?, updated_at = NOW() WHERE id = ?`,
+      [updatedPoints, entry.reference_id],
+    );
+    await connection.query(
+      `DELETE FROM reference_point_transactions WHERE id = ?`,
+      [entryId],
+    );
+
+    await connection.commit();
+    return entry;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+};
+
+export const getReferencePointsLedgerDB = async (referenceId) => {
+  const [rows] = await db.query(
+    `SELECT
+       id,
+       reference_id,
+       entry_type,
+       points,
+       0 AS amount,
+       NULL AS payment_mode,
+       NULL AS bank_name,
+       source_id AS reference_no,
+       notes,
+       transaction_date,
+       created_by,
+       created_at,
+       'TRANSACTION' AS record_source
+     FROM reference_point_transactions
+     WHERE reference_id = ?
+     UNION ALL
+     SELECT
+       id,
+       reference_id,
+       'REDEEM' AS entry_type,
+       points,
+       amount,
+       payment_mode,
+       bank_name,
+       reference_no,
+       notes,
+       redemption_date AS transaction_date,
+       created_by,
+       created_at,
+       'REDEMPTION' AS record_source
+     FROM reference_redemptions
+     WHERE reference_id = ?
+     ORDER BY transaction_date DESC, created_at DESC`,
+    [referenceId, referenceId],
+  );
+  return rows;
 };

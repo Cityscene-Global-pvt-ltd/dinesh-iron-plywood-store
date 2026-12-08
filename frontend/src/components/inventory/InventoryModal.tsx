@@ -10,6 +10,11 @@ const DEFAULT_FORM_DATA: Product = {
   hsn: "",
   category: "",
   type: "",
+  trade: "",
+  model: "",
+  code: "",
+  company: "",
+  expiryDate: "",
   unit: "",
   altUnit: "",
   altUnitConversion: undefined,
@@ -39,9 +44,16 @@ export const InventoryModal = ({
 
   useEffect(() => {
     if (product) {
+      const normalizedTrade = product.trade ?? product.type ?? "";
       setFormData({
         ...DEFAULT_FORM_DATA,
         ...product,
+        trade: normalizedTrade,
+        type: normalizedTrade,
+        model: product.model || "",
+        code: product.code || "",
+        company: product.company || "",
+        expiryDate: product.expiryDate ? String(product.expiryDate).slice(0, 10) : "",
       });
     } else {
       setFormData(DEFAULT_FORM_DATA);
@@ -67,7 +79,11 @@ export const InventoryModal = ({
       }
     }
 
-    setFormData((prev) => ({ ...prev, [field]: finalValue }));
+    setFormData((prev) => ({
+      ...prev,
+      [field]: finalValue,
+      ...(field === "trade" ? { type: finalValue } : {}),
+    }));
   };
 
   const isViewMode = currentMode === "view";
@@ -193,12 +209,52 @@ export const InventoryModal = ({
           </Field.Root>
 
           <Field.Root>
-            <Field.Label>Type</Field.Label>
+            <Field.Label>Trade</Field.Label>
             <Input
-              value={formData.type}
-              onChange={(e) => handleChange("type", e.target.value)}
+              value={formData.trade ?? formData.type ?? ""}
+              onChange={(e) => handleChange("trade", e.target.value)}
               readOnly={isViewMode}
-              placeholder="Type"
+              placeholder="e.g. PLY, BOARD, HAND TOOL"
+            />
+          </Field.Root>
+
+          <Field.Root>
+            <Field.Label>Model</Field.Label>
+            <Input
+              value={formData.model || ""}
+              onChange={(e) => handleChange("model", e.target.value)}
+              readOnly={isViewMode}
+              placeholder="e.g. NL005"
+            />
+          </Field.Root>
+
+          <Field.Root>
+            <Field.Label>Code</Field.Label>
+            <Input
+              value={formData.code || ""}
+              onChange={(e) => handleChange("code", e.target.value)}
+              readOnly={isViewMode}
+              placeholder="e.g. AP+"
+            />
+          </Field.Root>
+
+          <Field.Root>
+            <Field.Label>Company</Field.Label>
+            <Input
+              value={formData.company || ""}
+              onChange={(e) => handleChange("company", e.target.value)}
+              readOnly={isViewMode}
+              placeholder="e.g. NIDOR"
+            />
+          </Field.Root>
+
+          <Field.Root>
+            <Field.Label>Expiry Date</Field.Label>
+            <Input
+              type="date"
+              value={formData.expiryDate ? String(formData.expiryDate).slice(0, 10) : ""}
+              onChange={(e) => handleChange("expiryDate", e.target.value)}
+              readOnly={isViewMode}
             />
           </Field.Root>
 

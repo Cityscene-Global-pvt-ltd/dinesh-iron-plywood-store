@@ -6,6 +6,7 @@ import {
   MdDelete,
   MdCardGiftcard,
   MdHistory,
+  MdExposure,
 } from "react-icons/md";
 import { ReferenceTableProps } from "@/types/references";
 import { CustomSpinner } from "../ui/CustomSpinner";
@@ -17,6 +18,7 @@ export const ReferenceTable = ({
   onEdit,
   onDelete,
   onRedeem,
+  onAdjustPoints,
   onHistory,
   isLoading,
 }: ReferenceTableProps) => {
@@ -89,13 +91,25 @@ export const ReferenceTable = ({
                   >
                     <MdCardGiftcard />
                   </IconButton>
+                  {(isSuperAdmin || isAdmin) && (
+                    <IconButton
+                      variant="subtle"
+                      size="sm"
+                      colorPalette="teal"
+                      onClick={() => onAdjustPoints(ref)}
+                      aria-label="Adjust points"
+                      title="Add / Minus Points (Admin)"
+                    >
+                      <MdExposure />
+                    </IconButton>
+                  )}
                   <IconButton
                     variant="subtle"
                     size="sm"
                     colorPalette="purple"
                     onClick={() => onHistory(ref)}
-                    aria-label="Redemption history"
-                    title="View redemption history"
+                    aria-label="Points ledger"
+                    title="View Points Ledger & Redemptions"
                   >
                     <MdHistory />
                   </IconButton>

@@ -5,6 +5,7 @@ export interface SelectedProduct {
   productId?: string;
   lineId?: string; // unique per-row key so same product can appear multiple times
   name: string;
+  model?: string;
   description?: string;
   size?: string;
   color?: string;

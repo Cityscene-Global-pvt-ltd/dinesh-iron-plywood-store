@@ -284,9 +284,16 @@ export const BillingModal = ({
               <Table.Row key={idx} _hover={{ bg: "brand.50/50" }}>
                 <Table.Cell py={3}>
                   <Text fontWeight="medium">{item.name}</Text>
-                  <Text fontSize="xs" color="gray.500">
-                    HSN: {item.hsn}
-                  </Text>
+                  {(item.model || item.hsn) && (
+                    <Text fontSize="xs" color="gray.500">
+                      {[
+                        item.model ? `Model: ${item.model}` : "",
+                        item.hsn ? `HSN: ${item.hsn}` : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" | ")}
+                    </Text>
+                  )}
                   {item.description && (
                     <Text fontSize="xs" color="gray.600" mt={0.5} whiteSpace="pre-wrap">
                       {item.description}

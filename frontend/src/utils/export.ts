@@ -1,7 +1,7 @@
 import * as XLSX from "xlsx";
 import { saveAs } from "file-saver";
 
-type ExportFormat = "json" | "csv" | "xlsx";
+export type ExportFormat = "json" | "csv" | "xlsx";
 
 export const handleExport = (
   data: any[],

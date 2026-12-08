@@ -10,15 +10,21 @@ interface Props {
   vouchers: any[];
   allVouchers: any[];
   selectedBank: string;
+  openingBalance?: number;
 }
 
 const AccountingSummaryCard = ({
   vouchers,
   allVouchers,
   selectedBank,
+  openingBalance = 0,
 }: Props) => {
   const totals = vouchers.reduce(
     (acc, voucher) => {
+      if (voucher.status === "REJECTED") return acc;
+      if (voucher.paymentMode === "CHEQUE" && voucher.chequeStatus === "BOUNCED") {
+        return acc;
+      }
       const amount = Number(voucher.amount) || 0;
       if (voucher.transactionSide === "DEBIT") {
         acc.totalDebited += amount;
@@ -30,41 +36,58 @@ const AccountingSummaryCard = ({
     { totalDebited: 0, totalCredited: 0 },
   );
 
-  const lifetimeBalance = allVouchers.reduce((acc, v) => {
-    const matchesBank = selectedBank === "ALL" || v.bankName === selectedBank;
+  const clearedAccountBalance =
+    openingBalance +
+    allVouchers.reduce((acc, v) => {
+      if (v.status !== "APPROVED") return acc;
+      if (v.paymentMode === "CHEQUE" && v.chequeStatus !== "CLEARED") {
+        return acc;
+      }
+      const accountKey = v.bankName || "CASH";
+      const matchesBank =
+        selectedBank === "ALL"
+          ? accountKey !== "DIRECT_TO_SUPPLIER"
+          : accountKey === selectedBank;
 
-    if (!matchesBank) return acc;
-    const amount = Number(v.amount) || 0;
-    return v.transactionSide === "CREDIT" ? acc + amount : acc - amount;
-  }, 0);
+      if (!matchesBank) return acc;
+      const amount = Number(v.amount) || 0;
+      if (v.transactionSide === "CREDIT") return acc + amount;
+      if (v.transactionSide === "DEBIT") return acc - amount;
+      return acc;
+    }, 0);
 
   const netBalance = totals.totalCredited - totals.totalDebited;
 
   const cardData = [
     {
-      label: "Total Credited (In)",
+      label: "Period Inflow (Cr)",
       value: totals.totalCredited,
       icon: MdArrowUpward,
       color: "green.600",
       bg: "green.50",
     },
     {
-      label: "Total Debited (Out)",
+      label: "Period Outflow (Dr)",
       value: totals.totalDebited,
       icon: MdArrowDownward,
       color: "red.600",
       bg: "red.50",
     },
     {
-      label: "Net Cash Flow",
+      label: "Period Net Cash Flow",
       value: netBalance,
       icon: MdAccountBalanceWallet,
       color: netBalance >= 0 ? "blue.600" : "orange.600",
       bg: netBalance >= 0 ? "blue.50" : "orange.50",
     },
     {
-      label: "Account Balance",
-      value: lifetimeBalance,
+      label:
+        selectedBank === "CASH"
+          ? "Cash in Hand (Cleared)"
+          : selectedBank === "ALL"
+            ? "Cash + Bank Balance"
+            : `${selectedBank} Balance`,
+      value: clearedAccountBalance,
       icon: MdAccountBalance,
       color: "purple.600",
       bg: "purple.50",

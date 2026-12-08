@@ -29,7 +29,6 @@ export const generateAndEmailDatabaseBackup = async (targetEmail) => {
   const employees = await fetchTable("SELECT * FROM employees ORDER BY created_at DESC");
   const expenses = await fetchTable("SELECT * FROM expenses ORDER BY date DESC");
   const vouchers = await fetchTable("SELECT * FROM accounting_vouchers ORDER BY created_at DESC");
-  const ledgers = await fetchTable("SELECT * FROM internal_ledgers ORDER BY created_at DESC");
   const leaves = await fetchTable("SELECT * FROM leaves ORDER BY created_at DESC");
   const references = await fetchTable("SELECT * FROM `references` ORDER BY created_at DESC");
 
@@ -64,7 +63,6 @@ export const generateAndEmailDatabaseBackup = async (targetEmail) => {
   addSheet(employees, "Employees");
   addSheet(expenses, "Expenses");
   addSheet(vouchers, "Vouchers");
-  addSheet(ledgers, "Internal Ledger");
   if (leaves.length > 0) addSheet(leaves, "Leaves");
   if (references.length > 0) addSheet(references, "References");
 
@@ -103,7 +101,6 @@ export const generateAndEmailDatabaseBackup = async (targetEmail) => {
               <li>Employees (${employees.length})</li>
               <li>Expenses (${expenses.length})</li>
               <li>Vouchers (${vouchers.length})</li>
-              <li>Internal Ledger (${ledgers.length})</li>
               <li>Leaves (${leaves.length})</li>
             </ul>
            </div>`,

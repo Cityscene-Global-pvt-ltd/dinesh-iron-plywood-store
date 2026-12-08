@@ -153,14 +153,8 @@ export const runAutoMigrations = async () => {
   await runSafe("sales_payments.supplier_id", () =>
     ensureColumn("sales_payments", "supplier_id", "supplier_id VARCHAR(50) DEFAULT NULL AFTER bank_name"),
   );
-  await runSafe("internal_payments.sales_payment_id", () =>
-    ensureColumn("internal_payments", "sales_payment_id", "sales_payment_id INT DEFAULT NULL AFTER reference_number"),
-  );
   await runSafe("supplier_payments.bank_name", () =>
     ensureColumn("supplier_payments", "bank_name", "bank_name VARCHAR(100) DEFAULT NULL AFTER method"),
-  );
-  await runSafe("internal_payments.bank_name", () =>
-    ensureColumn("internal_payments", "bank_name", "bank_name VARCHAR(100) DEFAULT NULL AFTER payment_mode"),
   );
   await runSafe("reference_redemptions.bank_name", () =>
     ensureColumn("reference_redemptions", "bank_name", "bank_name VARCHAR(100) DEFAULT NULL AFTER payment_mode"),
@@ -174,6 +168,251 @@ export const runAutoMigrations = async () => {
   await runSafe("accounting_vouchers.source_id", () =>
     ensureColumn("accounting_vouchers", "source_id", "source_id VARCHAR(50) DEFAULT NULL AFTER source_module"),
   );
+
+  // 10. Reference opening points balance & points ledger table
+  await runSafe("references.opening_points", () =>
+    ensureColumn("references", "opening_points", "opening_points INT NOT NULL DEFAULT 0 AFTER address"),
+  );
+  await runSafe("reference_point_transactions", () =>
+    db.query(`
+      CREATE TABLE IF NOT EXISTS reference_point_transactions (
+        id VARCHAR(50) PRIMARY KEY,
+        reference_id VARCHAR(36) NOT NULL,
+        entry_type ENUM('OPENING', 'EARNED', 'MANUAL_ADD', 'MANUAL_SUBTRACT') NOT NULL,
+        points INT NOT NULL,
+        source_id VARCHAR(50) DEFAULT NULL,
+        notes TEXT,
+        transaction_date DATE NOT NULL,
+        created_by VARCHAR(100) DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_rpt_ref_date (reference_id, transaction_date)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    `),
+  );
+
+  // 11. Inventory extended metadata (trade, model, code, company, expiry_date) & sale_items.model for print
+  await runSafe("inventory.trade", () =>
+    ensureColumn("inventory", "trade", "trade VARCHAR(100) DEFAULT NULL AFTER category"),
+  );
+  await runSafe("inventory.trade_backfill", () =>
+    db.query("UPDATE inventory SET trade = type WHERE trade IS NULL AND type IS NOT NULL"),
+  );
+  await runSafe("inventory.model", () =>
+    ensureColumn("inventory", "model", "model VARCHAR(100) DEFAULT NULL AFTER trade"),
+  );
+  await runSafe("inventory.code", () =>
+    ensureColumn("inventory", "code", "code VARCHAR(100) DEFAULT NULL AFTER model"),
+  );
+  await runSafe("inventory.company", () =>
+    ensureColumn("inventory", "company", "company VARCHAR(100) DEFAULT NULL AFTER code"),
+  );
+  await runSafe("inventory.expiry_date", () =>
+    ensureColumn("inventory", "expiry_date", "expiry_date DATE DEFAULT NULL AFTER company"),
+  );
+  await runSafe("sale_items.model", () =>
+    ensureColumn("sale_items", "model", "model VARCHAR(100) DEFAULT NULL AFTER name"),
+  );
+
+  // 12. Multi-ledger Accounting: Cheque lifecycle, Paired Contras, Cash ledger backfill & Opening balance keys
+  await runSafe("accounting_vouchers.voucher_type_enum", async () => {
+    await db.query(`
+      ALTER TABLE accounting_vouchers
+      MODIFY COLUMN voucher_type ENUM('SALES_RECEIPT','PURCHASE_PAYMENT','CONTRA','EXPENSE','DIRECT_SETTLEMENT','JOURNAL') NOT NULL
+    `);
+  });
+  await runSafe("accounting_vouchers.cheque_columns", async () => {
+    await ensureColumn("accounting_vouchers", "cheque_status", "cheque_status ENUM('PENDING','CLEARED','BOUNCED') DEFAULT NULL AFTER payment_mode");
+    await ensureColumn("accounting_vouchers", "cheque_date", "cheque_date DATE DEFAULT NULL AFTER cheque_status");
+    await ensureColumn("accounting_vouchers", "clearing_date", "clearing_date DATE DEFAULT NULL AFTER cheque_date");
+    await ensureColumn("accounting_vouchers", "cheque_party_bank", "cheque_party_bank VARCHAR(100) DEFAULT NULL AFTER clearing_date");
+    await ensureColumn("accounting_vouchers", "cheque_remarks", "cheque_remarks VARCHAR(255) DEFAULT NULL AFTER cheque_party_bank");
+    await ensureColumn("accounting_vouchers", "contra_pair_id", "contra_pair_id VARCHAR(50) DEFAULT NULL AFTER source_id");
+  });
+  await runSafe("sales_payments.cheque_columns", async () => {
+    await ensureColumn("sales_payments", "cheque_status", "cheque_status ENUM('PENDING','CLEARED','BOUNCED') DEFAULT NULL AFTER reference_number");
+    await ensureColumn("sales_payments", "cheque_date", "cheque_date DATE DEFAULT NULL AFTER cheque_status");
+    await ensureColumn("sales_payments", "clearing_date", "clearing_date DATE DEFAULT NULL AFTER cheque_date");
+  });
+  await runSafe("supplier_payments.cheque_columns", async () => {
+    await ensureColumn("supplier_payments", "cheque_status", "cheque_status ENUM('PENDING','CLEARED','BOUNCED') DEFAULT NULL AFTER reference_number");
+    await ensureColumn("supplier_payments", "cheque_date", "cheque_date DATE DEFAULT NULL AFTER cheque_status");
+    await ensureColumn("supplier_payments", "clearing_date", "clearing_date DATE DEFAULT NULL AFTER cheque_date");
+  });
+
+  await runSafe("settings.accounting_opening_defaults", async () => {
+    await db.query(`
+      INSERT IGNORE INTO settings (\`group\`, \`key\`, \`value\`) VALUES
+        ('accounting', 'cash_opening_balance', '0'),
+        ('accounting', 'bank_opening_balances', '{}')
+    `);
+  });
+
+  await runSafe("accounting.cash_cheque_backfill_v1", async () => {
+    const [flagRows] = await db.query(
+      "SELECT `value` FROM settings WHERE `key` = 'accounting_cash_cheque_backfill_v1' LIMIT 1",
+    );
+    if (flagRows.length > 0 && flagRows[0].value === "DONE") {
+      return;
+    }
+
+    // Normalize any cash vouchers lacking 'CASH' bank label
+    await db.query(`
+      UPDATE accounting_vouchers
+      SET bank_name = 'CASH'
+      WHERE payment_mode = 'CASH' AND (bank_name IS NULL OR TRIM(bank_name) = '')
+    `);
+
+    // Backfill customer/supplier references on existing auto vouchers
+    await db.query(`
+      UPDATE accounting_vouchers av
+      JOIN sales_payments sp ON av.source_module = 'SALE_PAYMENT' AND av.source_id = CAST(sp.id AS CHAR)
+      JOIN sales s ON sp.sale_id = s.id
+      SET av.related_entity_type = IF(s.customer_id IS NOT NULL, 'CUSTOMER', 'NONE'),
+          av.related_entity_id = s.customer_id
+      WHERE av.related_entity_id IS NULL AND s.customer_id IS NOT NULL
+    `);
+    await db.query(`
+      UPDATE accounting_vouchers av
+      JOIN supplier_payments sp ON av.source_module = 'SUPPLIER_PAYMENT' AND av.source_id = sp.id
+      SET av.related_entity_type = IF(sp.supplier_id IS NOT NULL, 'SUPPLIER', 'NONE'),
+          av.related_entity_id = sp.supplier_id
+      WHERE av.related_entity_id IS NULL AND sp.supplier_id IS NOT NULL
+    `);
+
+    // Historical CASH sales receipts (store)
+    await db.query(`
+      INSERT INTO accounting_vouchers (
+        id, bank_name, voucher_date, voucher_type, transaction_side, amount,
+        payment_mode, reference_no, particulars, narration, created_by,
+        related_entity_type, related_entity_id, status, source_module, source_id
+      )
+      SELECT
+        UUID(), 'CASH', DATE(COALESCE(sp.payment_date, s.sale_date, CURRENT_DATE)),
+        'SALES_RECEIPT', 'CREDIT', sp.amount, 'CASH',
+        COALESCE(sp.reference_number, 'CASH_PAYMENT'),
+        LEFT(CONCAT('Sale ', s.invoice_number, ' - ', COALESCE(s.customer_name, 'Customer')), 255),
+        CONCAT('Cash receipt for ', s.invoice_number),
+        LEFT(COALESCE(s.created_by, 'SYSTEM'), 50),
+        IF(s.customer_id IS NOT NULL, 'CUSTOMER', 'NONE'), s.customer_id,
+        'APPROVED', 'SALE_PAYMENT', CAST(sp.id AS CHAR)
+      FROM sales_payments sp
+      JOIN sales s ON sp.sale_id = s.id
+      WHERE UPPER(TRIM(sp.payment_mode)) = 'CASH'
+        AND sp.recipient_type = 'STORE'
+        AND sp.amount > 0
+        AND NOT EXISTS (
+          SELECT 1 FROM accounting_vouchers av
+          WHERE av.source_module = 'SALE_PAYMENT' AND av.source_id = CAST(sp.id AS CHAR)
+        )
+    `);
+
+    // Historical CASH supplier payments
+    await db.query(`
+      INSERT INTO accounting_vouchers (
+        id, bank_name, voucher_date, voucher_type, transaction_side, amount,
+        payment_mode, reference_no, particulars, narration, created_by,
+        related_entity_type, related_entity_id, status, source_module, source_id
+      )
+      SELECT
+        UUID(), 'CASH', DATE(COALESCE(sp.payment_date, sb.bill_date, CURRENT_DATE)),
+        'PURCHASE_PAYMENT', 'DEBIT', sp.amount, 'CASH',
+        sp.reference_number,
+        LEFT(CONCAT('Supplier Payment - ', COALESCE(sup.name, 'Supplier'), IF(sb.bill_number IS NOT NULL, CONCAT(' (Bill ', sb.bill_number, ')'), '')), 255),
+        CONCAT('Cash payment for purchase bill ', COALESCE(sb.bill_number, sp.bill_id)),
+        LEFT(COALESCE(sp.created_by, 'SYSTEM'), 50),
+        IF(sp.supplier_id IS NOT NULL, 'SUPPLIER', 'NONE'), sp.supplier_id,
+        'APPROVED', 'SUPPLIER_PAYMENT', sp.id
+      FROM supplier_payments sp
+      LEFT JOIN suppliers sup ON sp.supplier_id = sup.id
+      LEFT JOIN supplier_bills sb ON sp.bill_id = sb.id
+      WHERE UPPER(TRIM(sp.method)) = 'CASH'
+        AND sp.amount > 0
+        AND NOT EXISTS (
+          SELECT 1 FROM accounting_vouchers av
+          WHERE av.source_module = 'SUPPLIER_PAYMENT' AND av.source_id = sp.id
+        )
+    `);
+
+    // Historical CASH approved expenses (includes salaries & approved advances)
+    await db.query(`
+      INSERT INTO accounting_vouchers (
+        id, bank_name, voucher_date, voucher_type, transaction_side, amount,
+        payment_mode, reference_no, particulars, narration, created_by,
+        related_entity_type, related_entity_id, status, source_module, source_id
+      )
+      SELECT
+        UUID(), 'CASH', DATE(COALESCE(e.date, CURRENT_DATE)),
+        'EXPENSE', 'DEBIT', e.amount, 'CASH', NULL,
+        LEFT(CONCAT(IF(e.expense_type = 'OFFICE', 'Office', 'Employee'), ' Expense - ', e.category, IF(emp.name IS NOT NULL, CONCAT(' (', emp.name, ')'), '')), 255),
+        e.remarks,
+        LEFT(COALESCE(e.created_by, 'SYSTEM'), 50),
+        'NONE', NULL,
+        'APPROVED', 'EXPENSE', e.id
+      FROM expenses e
+      LEFT JOIN employees emp ON e.employee_id = emp.id
+      WHERE UPPER(TRIM(e.method)) = 'CASH'
+        AND e.status = 'APPROVED'
+        AND e.amount > 0
+        AND NOT EXISTS (
+          SELECT 1 FROM accounting_vouchers av
+          WHERE av.source_module = 'EXPENSE' AND av.source_id = e.id
+        )
+    `);
+
+    // Historical CASH reference redemptions
+    await db.query(`
+      INSERT INTO accounting_vouchers (
+        id, bank_name, voucher_date, voucher_type, transaction_side, amount,
+        payment_mode, reference_no, particulars, narration, created_by,
+        related_entity_type, related_entity_id, status, source_module, source_id
+      )
+      SELECT
+        UUID(), 'CASH', DATE(COALESCE(rr.redemption_date, CURRENT_DATE)),
+        'EXPENSE', 'DEBIT', rr.amount, 'CASH', rr.reference_no,
+        LEFT(CONCAT('Reference Redemption - ', COALESCE(r.name, 'Reference')), 255),
+        COALESCE(rr.notes, CONCAT('Redeemed ', rr.points, ' points')),
+        LEFT(COALESCE(rr.created_by, 'SYSTEM'), 50),
+        'NONE', NULL,
+        'APPROVED', 'REFERENCE_REDEMPTION', rr.id
+      FROM reference_redemptions rr
+      LEFT JOIN \`references\` r ON rr.reference_id = r.id
+      WHERE UPPER(TRIM(COALESCE(rr.payment_mode, 'CASH'))) = 'CASH'
+        AND rr.amount > 0
+        AND NOT EXISTS (
+          SELECT 1 FROM accounting_vouchers av
+          WHERE av.source_module = 'REFERENCE_REDEMPTION' AND av.source_id = rr.id
+        )
+    `);
+
+    // Mark pre-existing historical CHEQUE rows as CLEARED so past bank balances stay accurate
+    await db.query(`
+      UPDATE accounting_vouchers
+      SET cheque_status = 'CLEARED',
+          cheque_date = COALESCE(cheque_date, voucher_date),
+          clearing_date = COALESCE(clearing_date, voucher_date)
+      WHERE payment_mode = 'CHEQUE' AND cheque_status IS NULL
+    `);
+    await db.query(`
+      UPDATE sales_payments
+      SET cheque_status = 'CLEARED',
+          cheque_date = COALESCE(cheque_date, DATE(payment_date)),
+          clearing_date = COALESCE(clearing_date, DATE(payment_date))
+      WHERE UPPER(TRIM(payment_mode)) = 'CHEQUE' AND cheque_status IS NULL
+    `);
+    await db.query(`
+      UPDATE supplier_payments
+      SET cheque_status = 'CLEARED',
+          cheque_date = COALESCE(cheque_date, DATE(payment_date)),
+          clearing_date = COALESCE(clearing_date, DATE(payment_date))
+      WHERE UPPER(TRIM(method)) = 'CHEQUE' AND cheque_status IS NULL
+    `);
+
+    await db.query(`
+      INSERT INTO settings (\`group\`, \`key\`, \`value\`)
+      VALUES ('accounting', 'accounting_cash_cheque_backfill_v1', 'DONE')
+      ON DUPLICATE KEY UPDATE \`value\` = 'DONE'
+    `);
+  });
 
   console.log("[Migration] All schema checks completed successfully.");
 };

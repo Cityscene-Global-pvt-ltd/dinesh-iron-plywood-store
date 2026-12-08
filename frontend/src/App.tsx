@@ -13,7 +13,6 @@ import { ProtectedRoute } from "./components/ProtectedRoute";
 import Error from "./pages/Error";
 import { Expenses } from "./pages/Expense";
 import Accounting from "./pages/Accounting";
-import InternalLedger from "./pages/InternalLedger";
 import CustomerPage from "./pages/Customers";
 
 function App() {
@@ -36,7 +35,6 @@ function App() {
             <Route path="references" element={<References />} />
             <Route path="expenses" element={<Expenses />} />
             <Route path="accounting" element={<Accounting />} />
-            <Route path="internal-ledger" element={<InternalLedger />} />
             <Route path="customers" element={<CustomerPage />} />
           </Route>
         </Route>

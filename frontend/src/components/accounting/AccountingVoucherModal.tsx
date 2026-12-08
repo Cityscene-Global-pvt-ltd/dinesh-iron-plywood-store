@@ -26,17 +26,41 @@ import { useGetCustomersQuery, useGetSuppliersQuery } from "@/store/apiSlice";
 interface FinancialVoucher {
   id?: string;
   bankName: string;
+  fromAccount?: string;
+  toAccount?: string;
   date: string;
   voucherType: "SALES_RECEIPT" | "PURCHASE_PAYMENT" | "CONTRA" | "EXPENSE";
   transactionSide: "DEBIT" | "CREDIT";
   amount: string;
   paymentMode: "CASH" | "UPI" | "CHEQUE" | "BANK_TRANSFER";
+  chequeStatus?: "PENDING" | "CLEARED" | "BOUNCED";
+  chequeDate?: string;
+  chequePartyBank?: string;
   referenceNo: string;
   particulars: string;
   narration: string;
   relatedEntityType?: string;
   relatedEntityId?: string | null;
 }
+
+const DEFAULT_VOUCHER_STATE: FinancialVoucher = {
+  bankName: "",
+  fromAccount: "CASH",
+  toAccount: "",
+  date: getISTDateString(new Date()),
+  voucherType: "SALES_RECEIPT",
+  transactionSide: "CREDIT",
+  amount: "",
+  paymentMode: "BANK_TRANSFER",
+  chequeStatus: "PENDING",
+  chequeDate: getISTDateString(new Date()),
+  chequePartyBank: "",
+  referenceNo: "",
+  particulars: "",
+  narration: "",
+  relatedEntityType: "NONE",
+  relatedEntityId: null,
+};
 
 export const AccountingVoucherModal = ({
   isOpen,
@@ -48,17 +72,9 @@ export const AccountingVoucherModal = ({
   const { bankList } = useSystemSettings();
 
   const [formData, setFormData] = useState<FinancialVoucher>({
-    bankName: "",
+    ...DEFAULT_VOUCHER_STATE,
     date: getISTDateString(new Date()),
-    voucherType: "SALES_RECEIPT",
-    transactionSide: "CREDIT",
-    amount: "",
-    paymentMode: "BANK_TRANSFER",
-    referenceNo: "",
-    particulars: "",
-    narration: "",
-    relatedEntityType: "NONE",
-    relatedEntityId: null,
+    chequeDate: getISTDateString(new Date()),
   });
 
   const [currentMode, setCurrentMode] = useState(initialMode);
@@ -70,23 +86,22 @@ export const AccountingVoucherModal = ({
       setCurrentMode(initialMode);
       if (initialData) {
         setFormData({
+          ...DEFAULT_VOUCHER_STATE,
           ...initialData,
           amount: initialData.amount?.toString() || "",
           date: getISTDateString(initialData.voucherDate),
+          chequeDate: initialData.chequeDate
+            ? getISTDateString(initialData.chequeDate)
+            : getISTDateString(initialData.voucherDate),
+          chequeStatus: initialData.chequeStatus || "PENDING",
+          chequePartyBank: initialData.chequePartyBank || "",
         });
       } else {
+        const today = getISTDateString(new Date());
         setFormData({
-          bankName: "",
-          date: getISTDateString(new Date()),
-          voucherType: "SALES_RECEIPT",
-          transactionSide: "CREDIT",
-          amount: "",
-          paymentMode: "BANK_TRANSFER",
-          referenceNo: "",
-          particulars: "",
-          narration: "",
-          relatedEntityType: "NONE",
-          relatedEntityId: null,
+          ...DEFAULT_VOUCHER_STATE,
+          date: today,
+          chequeDate: today,
         });
       }
     }
@@ -101,17 +116,32 @@ export const AccountingVoucherModal = ({
     });
   }, [bankList, bankSearch]);
 
+  const contraAccountCollection = useMemo(() => {
+    return createListCollection({
+      items: [
+        { label: "Cash in Hand (CASH)", value: "CASH" },
+        ...bankList.map((b: string) => ({ label: b, value: b })),
+      ],
+    });
+  }, [bankList]);
+
+  const isPairedContra =
+    formData.voucherType === "CONTRA" &&
+    (currentMode === "add" || Boolean(initialData?.contraPairId));
+
+  const isCashMode = !isPairedContra && formData.paymentMode === "CASH";
+
   const voucherTypes = useMemo(() => {
     const items =
       formData.transactionSide === "DEBIT"
         ? [
             { label: "Purchase Payment", value: "PURCHASE_PAYMENT" },
             { label: "Expense", value: "EXPENSE" },
-            { label: "Contra Entry", value: "CONTRA" },
+            { label: "Contra Entry (Cash <-> Bank)", value: "CONTRA" },
           ]
         : [
             { label: "Sales Receipt", value: "SALES_RECEIPT" },
-            { label: "Contra Entry", value: "CONTRA" },
+            { label: "Contra Entry (Cash <-> Bank)", value: "CONTRA" },
           ];
     return createListCollection({ items });
   }, [formData.transactionSide]);
@@ -125,17 +155,32 @@ export const AccountingVoucherModal = ({
     ],
   });
 
+  const chequeStatusCollection = createListCollection({
+    items: [
+      { label: "Pending Clearance", value: "PENDING" },
+      { label: "Cleared", value: "CLEARED" },
+    ],
+  });
+
   const validateVoucher = (data: FinancialVoucher) => {
     const errors: string[] = [];
-    if (!data.bankName) errors.push("Bank Account selection is mandatory");
+    if (isPairedContra) {
+      if (!data.fromAccount) errors.push("Select From Account");
+      if (!data.toAccount) errors.push("Select To Account");
+      if (data.fromAccount && data.toAccount && data.fromAccount === data.toAccount) {
+        errors.push("From Account and To Account must be different");
+      }
+    } else if (data.paymentMode !== "CASH" && !data.bankName) {
+      errors.push("Bank Account selection is mandatory for non-cash payments");
+    }
     if (!data.date) errors.push("Date is required");
 
     const amt = parseFloat(data.amount);
     if (!data.amount || isNaN(amt) || amt <= 0)
       errors.push("Valid Amount is required");
 
-    if (data.paymentMode !== "CASH" && !data.referenceNo?.trim()) {
-      errors.push(`Reference No / UTR is mandatory for ${data.paymentMode}`);
+    if (!isPairedContra && data.paymentMode !== "CASH" && !data.referenceNo?.trim()) {
+      errors.push(`Reference No / Cheque No / UTR is mandatory for ${data.paymentMode}`);
     }
 
     return { isValid: errors.length === 0, error: errors[0] || null };
@@ -151,11 +196,22 @@ export const AccountingVoucherModal = ({
       toast.error(validation.error || "Validation failed");
       return;
     }
-    onSubmit({
+    const payload: any = {
       ...formData,
+      bankName: isCashMode ? "CASH" : formData.bankName,
       amount: parseFloat(formData.amount),
-      referenceNo: formData.referenceNo?.trim() || "N/A",
-    });
+      referenceNo: formData.referenceNo?.trim() || (isCashMode ? "CASH" : "N/A"),
+    };
+    if (!isPairedContra) {
+      delete payload.fromAccount;
+      delete payload.toAccount;
+    }
+    if (formData.paymentMode !== "CHEQUE") {
+      delete payload.chequeStatus;
+      delete payload.chequeDate;
+      delete payload.chequePartyBank;
+    }
+    onSubmit(payload);
   };
 
   const handleSideChange = (side: "DEBIT" | "CREDIT") => {
@@ -239,42 +295,115 @@ export const AccountingVoucherModal = ({
         </Flex>
 
         <Grid templateColumns="repeat(2, 1fr)" gap={4}>
-          <Field.Root>
-            <Field.Label fontSize="xs" fontWeight="bold">
-              Select Bank Account *
-            </Field.Label>
-            <SelectRoot
-              size="sm"
-              collection={bankCollection}
-              value={formData.bankName ? [formData.bankName] : []}
-              onValueChange={(e) => {
-                if (e.value[0]) {
-                  setFormData({ ...formData, bankName: e.value[0] });
-                }
-              }}
-              disabled={isView}
-            >
-              <SelectTrigger>
-                <SelectValueText placeholder="Choose Bank Account" />
-              </SelectTrigger>
-              <SelectContent portalled={false}>
-                <Box p={2}>
-                  <Input
-                    placeholder="Search bank..."
-                    size="xs"
-                    value={bankSearch}
-                    onChange={(e) => setBankSearch(e.target.value)}
-                    onKeyDown={(e) => e.stopPropagation()}
-                  />
-                </Box>
-                {bankCollection.items.map((bank: any) => (
-                  <SelectItem item={bank} key={bank.value}>
-                    {bank.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </SelectRoot>
-          </Field.Root>
+          {isPairedContra ? (
+            <>
+              <Field.Root>
+                <Field.Label fontSize="xs" fontWeight="bold">
+                  From Account (Paid From) *
+                </Field.Label>
+                <SelectRoot
+                  size="sm"
+                  collection={contraAccountCollection}
+                  value={formData.fromAccount ? [formData.fromAccount] : []}
+                  onValueChange={(e) => {
+                    if (e.value[0]) {
+                      setFormData({ ...formData, fromAccount: e.value[0] });
+                    }
+                  }}
+                  disabled={isView}
+                >
+                  <SelectTrigger>
+                    <SelectValueText placeholder="Select Source Account" />
+                  </SelectTrigger>
+                  <SelectContent portalled={false}>
+                    {contraAccountCollection.items.map((acc: any) => (
+                      <SelectItem item={acc} key={acc.value}>
+                        {acc.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </SelectRoot>
+              </Field.Root>
+
+              <Field.Root>
+                <Field.Label fontSize="xs" fontWeight="bold">
+                  To Account (Deposited Into) *
+                </Field.Label>
+                <SelectRoot
+                  size="sm"
+                  collection={contraAccountCollection}
+                  value={formData.toAccount ? [formData.toAccount] : []}
+                  onValueChange={(e) => {
+                    if (e.value[0]) {
+                      setFormData({ ...formData, toAccount: e.value[0] });
+                    }
+                  }}
+                  disabled={isView}
+                >
+                  <SelectTrigger>
+                    <SelectValueText placeholder="Select Destination Account" />
+                  </SelectTrigger>
+                  <SelectContent portalled={false}>
+                    {contraAccountCollection.items.map((acc: any) => (
+                      <SelectItem item={acc} key={acc.value}>
+                        {acc.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </SelectRoot>
+              </Field.Root>
+            </>
+          ) : isCashMode ? (
+            <Field.Root>
+              <Field.Label fontSize="xs" fontWeight="bold">
+                Account
+              </Field.Label>
+              <Input
+                size="sm"
+                value="Cash in Hand (CASH)"
+                readOnly
+                variant="subtle"
+                fontWeight="semibold"
+              />
+            </Field.Root>
+          ) : (
+            <Field.Root>
+              <Field.Label fontSize="xs" fontWeight="bold">
+                Select Bank Account *
+              </Field.Label>
+              <SelectRoot
+                size="sm"
+                collection={bankCollection}
+                value={formData.bankName ? [formData.bankName] : []}
+                onValueChange={(e) => {
+                  if (e.value[0]) {
+                    setFormData({ ...formData, bankName: e.value[0] });
+                  }
+                }}
+                disabled={isView}
+              >
+                <SelectTrigger>
+                  <SelectValueText placeholder="Choose Bank Account" />
+                </SelectTrigger>
+                <SelectContent portalled={false}>
+                  <Box p={2}>
+                    <Input
+                      placeholder="Search bank..."
+                      size="xs"
+                      value={bankSearch}
+                      onChange={(e) => setBankSearch(e.target.value)}
+                      onKeyDown={(e) => e.stopPropagation()}
+                    />
+                  </Box>
+                  {bankCollection.items.map((bank: any) => (
+                    <SelectItem item={bank} key={bank.value}>
+                      {bank.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </SelectRoot>
+            </Field.Root>
+          )}
 
           <Field.Root>
             <Field.Label fontSize="xs" fontWeight="bold">
@@ -293,7 +422,8 @@ export const AccountingVoucherModal = ({
           </Field.Root>
         </Grid>
 
-        <Grid templateColumns="repeat(2, 1fr)" gap={4}>
+        {!isPairedContra && (
+          <Grid templateColumns="repeat(2, 1fr)" gap={4}>
           <Field.Root>
             <Field.Label fontSize="xs" fontWeight="bold">
               Related Entity Type
@@ -348,6 +478,7 @@ export const AccountingVoucherModal = ({
             </Field.Root>
           )}
         </Grid>
+        )}
 
         <Grid templateColumns="repeat(2, 1fr)" gap={4}>
           <Field.Root>
@@ -429,12 +560,18 @@ export const AccountingVoucherModal = ({
 
           <Field.Root>
             <Field.Label fontSize="xs" fontWeight="bold">
-              Ref No / UTR / Slip No{" "}
-              {formData.paymentMode !== "CASH" && !isView && "*"}
+              {formData.paymentMode === "CHEQUE"
+                ? "Cheque No"
+                : "Ref No / UTR / Slip No"}{" "}
+              {!isPairedContra && formData.paymentMode !== "CASH" && !isView && "*"}
             </Field.Label>
             <Input
               size="sm"
-              placeholder="Enter reference number"
+              placeholder={
+                formData.paymentMode === "CHEQUE"
+                  ? "Enter cheque number"
+                  : "Enter reference number"
+              }
               value={formData.referenceNo}
               onChange={(e) =>
                 setFormData({ ...formData, referenceNo: e.target.value })
@@ -444,6 +581,64 @@ export const AccountingVoucherModal = ({
             />
           </Field.Root>
         </Grid>
+
+        {!isPairedContra && formData.paymentMode === "CHEQUE" && (
+          <Grid templateColumns="repeat(3, 1fr)" gap={4} p={3} bg="orange.50/50" borderRadius="lg" borderWidth="1px" borderColor="orange.200">
+            <Field.Root>
+              <Field.Label fontSize="xs" fontWeight="bold">
+                Cheque Date
+              </Field.Label>
+              <Input
+                size="sm"
+                type="date"
+                value={formData.chequeDate || formData.date}
+                onChange={(e) =>
+                  setFormData({ ...formData, chequeDate: e.target.value })
+                }
+                readOnly={isView}
+              />
+            </Field.Root>
+            <Field.Root>
+              <Field.Label fontSize="xs" fontWeight="bold">
+                Party / Drawer Bank
+              </Field.Label>
+              <Input
+                size="sm"
+                placeholder="e.g. SBI / ICICI"
+                value={formData.chequePartyBank || ""}
+                onChange={(e) =>
+                  setFormData({ ...formData, chequePartyBank: e.target.value })
+                }
+                readOnly={isView}
+              />
+            </Field.Root>
+            <Field.Root>
+              <Field.Label fontSize="xs" fontWeight="bold">
+                Cheque Status
+              </Field.Label>
+              <SelectRoot
+                size="sm"
+                collection={chequeStatusCollection}
+                value={[formData.chequeStatus || "PENDING"]}
+                onValueChange={(e) =>
+                  setFormData({ ...formData, chequeStatus: e.value[0] as any })
+                }
+                disabled={isView}
+              >
+                <SelectTrigger>
+                  <SelectValueText />
+                </SelectTrigger>
+                <SelectContent>
+                  {chequeStatusCollection.items.map((item) => (
+                    <SelectItem item={item} key={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </SelectRoot>
+            </Field.Root>
+          </Grid>
+        )}
 
         <Field.Root>
           <Field.Label fontSize="xs" fontWeight="bold">

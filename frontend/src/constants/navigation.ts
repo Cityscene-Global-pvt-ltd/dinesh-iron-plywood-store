@@ -9,7 +9,6 @@ import {
   MdPayments,
   MdMenuBook,
   MdAccountBalanceWallet,
-  MdSecurity,
   MdGroups,
 } from "react-icons/md";
 
@@ -21,11 +20,6 @@ export const NAV_ITEMS = [
   { label: "Sales", to: "/sales", icon: MdShoppingCart },
   { label: "Billings", to: "/billings", icon: MdReceiptLong },
   { label: "Expenses", to: "/expenses", icon: MdPayments },
-  {
-    label: "Internal Ledger",
-    to: "/internal-ledger",
-    icon: MdSecurity,
-  },
   { label: "Accounting", to: "/accounting", icon: MdAccountBalanceWallet },
   { label: "Employees", to: "/employees", icon: MdPeople },
   { label: "References", to: "/references", icon: MdMenuBook },

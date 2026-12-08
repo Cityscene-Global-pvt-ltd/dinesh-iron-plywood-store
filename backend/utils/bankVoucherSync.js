@@ -9,6 +9,10 @@ const BANK_PAYMENT_MODES = new Set([
   "CARD",
 ]);
 
+export const CASH_ACCOUNT_KEY = "CASH";
+const VALID_CHEQUE_STATUSES = new Set(["PENDING", "CLEARED", "BOUNCED"]);
+const VALID_ENTITY_TYPES = new Set(["CUSTOMER", "SUPPLIER", "BILL", "PO", "NONE"]);
+
 /**
  * Returns true if the given payment mode moves money through a bank account.
  */
@@ -31,7 +35,7 @@ export const normalizeVoucherPaymentMode = (mode) => {
 /**
  * Format a date input into YYYY-MM-DD for accounting_vouchers.voucher_date.
  */
-const toSqlDate = (dateInput) => {
+export const toSqlDate = (dateInput) => {
   if (!dateInput) return new Date().toISOString().slice(0, 10);
   if (dateInput instanceof Date) return dateInput.toISOString().slice(0, 10);
   const str = String(dateInput).trim();
@@ -89,8 +93,9 @@ export const deleteAutoBankVouchersByIdsTx = async (conn, sourceModule, sourceId
 };
 
 /**
- * Upsert an auto-synced bank entry in accounting_vouchers inside a transaction.
- * Keeps related_entity_type = 'NONE' so customer/supplier balances are not double-counted.
+ * Upsert an auto-synced cash or bank entry in accounting_vouchers inside a transaction.
+ * CASH entries are recorded under bank_name = 'CASH' (Cash in Hand).
+ * CHEQUE entries start with cheque_status = 'PENDING' (unless explicitly cleared) and update Bank Balance only upon clearing.
  */
 export const upsertAutoBankVoucherTx = async (
   conn,
@@ -107,39 +112,80 @@ export const upsertAutoBankVoucherTx = async (
     particulars,
     narration,
     userId,
+    relatedEntityType = "NONE",
+    relatedEntityId = null,
+    chequeStatus = null,
+    chequeDate = null,
+    clearingDate = null,
+    chequePartyBank = null,
   },
 ) => {
   await deleteAutoBankVoucherTx(conn, sourceModule, sourceId);
 
   const numericAmount = Number(amount) || 0;
-  const cleanBank = String(bankName || "").trim();
-  if (!isBankPaymentMode(paymentMode) || !cleanBank || numericAmount <= 0) {
+  if (numericAmount <= 0) {
     return null;
   }
 
+  const normalizedMode = normalizeVoucherPaymentMode(paymentMode);
+  const cleanBank = String(bankName || "").trim();
+  const isCash = normalizedMode === "CASH";
+
+  if (!isCash && !cleanBank) {
+    return null;
+  }
+
+  const targetAccount = isCash ? CASH_ACCOUNT_KEY : cleanBank.slice(0, 100);
+  const voucherDate = toSqlDate(date);
   const voucherId = uuidv4();
   const rawModeUpper = String(paymentMode || "").trim().toUpperCase();
   const modeTag = rawModeUpper === "CARD" ? "[Card] " : "";
   const finalNarration = `${modeTag}${narration || ""}`.trim() || null;
 
+  const entityType = VALID_ENTITY_TYPES.has(String(relatedEntityType || "").toUpperCase())
+    ? String(relatedEntityType).toUpperCase()
+    : "NONE";
+  const entityId = entityType !== "NONE" && relatedEntityId ? String(relatedEntityId) : null;
+
+  let finalChequeStatus = null;
+  let finalChequeDate = null;
+  let finalClearingDate = null;
+  let finalChequePartyBank = null;
+
+  if (normalizedMode === "CHEQUE") {
+    const candidateStatus = String(chequeStatus || "PENDING").trim().toUpperCase();
+    finalChequeStatus = VALID_CHEQUE_STATUSES.has(candidateStatus) ? candidateStatus : "PENDING";
+    finalChequeDate = toSqlDate(chequeDate || voucherDate);
+    finalClearingDate =
+      finalChequeStatus === "CLEARED" ? toSqlDate(clearingDate || finalChequeDate) : null;
+    finalChequePartyBank = chequePartyBank ? String(chequePartyBank).trim().slice(0, 100) : null;
+  }
+
   await conn.query(
     `INSERT INTO accounting_vouchers (
       id, bank_name, voucher_date, voucher_type, transaction_side, amount,
-      payment_mode, reference_no, particulars, narration, created_by,
+      payment_mode, cheque_status, cheque_date, clearing_date, cheque_party_bank,
+      reference_no, particulars, narration, created_by,
       related_entity_type, related_entity_id, status, source_module, source_id
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'NONE', NULL, 'APPROVED', ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'APPROVED', ?, ?)`,
     [
       voucherId,
-      cleanBank.slice(0, 100),
-      toSqlDate(date),
+      targetAccount,
+      voucherDate,
       voucherType,
       transactionSide,
       numericAmount,
-      normalizeVoucherPaymentMode(paymentMode),
-      referenceNo ? String(referenceNo).slice(0, 100) : null,
-      String(particulars || "Bank Transaction").slice(0, 255),
+      normalizedMode,
+      finalChequeStatus,
+      finalChequeDate,
+      finalClearingDate,
+      finalChequePartyBank,
+      referenceNo ? String(referenceNo).slice(0, 100) : isCash ? "CASH" : null,
+      String(particulars || "Ledger Transaction").slice(0, 255),
       finalNarration,
       String(userId || "SYSTEM").slice(0, 50),
+      entityType,
+      entityId,
       sourceModule,
       String(sourceId),
     ],

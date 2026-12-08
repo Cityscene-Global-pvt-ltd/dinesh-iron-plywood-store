@@ -3,6 +3,7 @@ import * as repo from "../repositories/advanceRepo.js";
 import * as expenseRepo from "../repositories/expenseRepo.js";
 import { processNewNotification, removeRelatedNotifications } from "./notificationServices.js";
 import { toCamelCase } from "../utils/formatter.js";
+import { emitGlobalUpdate } from "../socket.js";
 
 export const requestAdvance = async (data, user) => {
   const id = uuidv4();
@@ -88,6 +89,7 @@ export const updateAdvanceStatus = async (id, status, user) => {
         [{ target_type: "USER", target_value: targetAdvance.employee_id }]
       );
     }
+    emitGlobalUpdate(["Employees", "Expenses", "Accounting"]);
   }
 
   return affectedRows;
@@ -100,5 +102,6 @@ export const removeAdvance = async (id, user) => {
   
   await expenseRepo.deleteExpenseDB(id);
   const affectedRows = await repo.deleteAdvanceDB(id);
+  emitGlobalUpdate(["Employees", "Expenses", "Accounting"]);
   return affectedRows;
 };

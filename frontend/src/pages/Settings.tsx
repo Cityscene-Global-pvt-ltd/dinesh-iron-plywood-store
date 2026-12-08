@@ -192,6 +192,8 @@ const Settings = () => {
                   <RolePermissionsSetting />
                   <BankSettings
                     initialBanks={allSettings?.bank_list || "[]"}
+                    initialCashOpening={allSettings?.cash_opening_balance || "0"}
+                    initialBankOpenings={allSettings?.bank_opening_balances || "{}"}
                     onSave={handleUpdate}
                   />
                   <CreditTermSettings

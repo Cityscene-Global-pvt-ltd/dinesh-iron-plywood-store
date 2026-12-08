@@ -31,11 +31,12 @@ const modernStyles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: 4,
   },
-  colMain: { flex: 3 },
+  colMain: { flex: 2.3 },
+  colModel: { flex: 1, textAlign: "center", paddingHorizontal: 4 },
   colQty: { flex: 0.8, textAlign: "center" },
   colRate: { flex: 1.2, textAlign: "right" },
-  colDisc: { flex: 1, textAlign: "right" },
-  colTax: { flex: 1, textAlign: "right" },
+  colDisc: { flex: 0.9, textAlign: "right" },
+  colTax: { flex: 0.9, textAlign: "right" },
   colTotal: { flex: 1.2, textAlign: "right" },
 
   infoSection: {
@@ -150,7 +151,10 @@ const Body1: React.FC<BodyProps> = ({
     <View style={modernStyles.container}>
       <View style={modernStyles.gridHeader} wrap={false}>
         <Text style={[modernStyles.colMain, modernStyles.headerText]}>
-          Item Description
+          Item
+        </Text>
+        <Text style={[modernStyles.colModel, modernStyles.headerText]}>
+          Model
         </Text>
         <Text style={[modernStyles.colQty, modernStyles.headerText]}>Qty</Text>
         <Text style={[modernStyles.colRate, modernStyles.headerText]}>
@@ -175,10 +179,15 @@ const Body1: React.FC<BodyProps> = ({
             <Text style={{ fontSize: 10, fontWeight: "bold" }}>
               {item.name}
             </Text>
-            <Text style={{ fontSize: 7, color: "#9ca3af", marginTop: 2 }}>
-              {item.hsn}
-            </Text>
+            {item.hsn ? (
+              <Text style={{ fontSize: 7, color: "#9ca3af", marginTop: 2 }}>
+                {item.hsn}
+              </Text>
+            ) : null}
           </View>
+          <Text style={[modernStyles.colModel, { fontSize: 9 }]}>
+            {item.model || "-"}
+          </Text>
           <Text style={[modernStyles.colQty, { fontSize: 10 }]}>
             {item.qty} {item.selectedUnit || item.unit || ""}
           </Text>

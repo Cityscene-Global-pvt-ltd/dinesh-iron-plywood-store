@@ -333,7 +333,6 @@ export const processSupplierBill = async (data, user) => {
     "Supplier",
     "Notifications",
     "Inventory",
-    "InternalLedger",
     "Accounting",
   ]);
 

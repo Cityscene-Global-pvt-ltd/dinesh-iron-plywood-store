@@ -122,7 +122,11 @@ const Inventory = () => {
     const matchesSearch =
       p.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
       p.hsn?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      p.trade?.toLowerCase()?.includes(searchQuery.toLowerCase()) ||
       p.type?.toLowerCase()?.includes(searchQuery.toLowerCase()) ||
+      p.model?.toLowerCase()?.includes(searchQuery.toLowerCase()) ||
+      p.code?.toLowerCase()?.includes(searchQuery.toLowerCase()) ||
+      p.company?.toLowerCase()?.includes(searchQuery.toLowerCase()) ||
       p.unit?.toLowerCase()?.includes(searchQuery.toLowerCase()) ||
       p.altUnit?.toLowerCase()?.includes(searchQuery.toLowerCase()) ||
       p.category?.toLowerCase()?.includes(searchQuery.toLowerCase());

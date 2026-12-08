@@ -23,6 +23,7 @@ interface GlobalDialogProps {
   size?: "xs" | "sm" | "md" | "lg" | "xl" | "cover" | string;
   open?: boolean;
   onOpenChange?: (e: { open: boolean }) => void;
+  closeOnInteractOutside?: boolean;
   loading?: boolean;
   showFooter?: boolean;
 }
@@ -37,6 +38,7 @@ export const CustomDialog = ({
   size = "md",
   open,
   onOpenChange,
+  closeOnInteractOutside = true,
   loading,
   showFooter = true,
 }: GlobalDialogProps) => {
@@ -66,6 +68,7 @@ export const CustomDialog = ({
     <DialogRoot
       open={open}
       onOpenChange={onOpenChange}
+      closeOnInteractOutside={closeOnInteractOutside}
       placement="center"
       motionPreset="slide-in-bottom"
     >

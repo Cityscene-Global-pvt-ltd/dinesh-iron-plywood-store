@@ -12,13 +12,11 @@ import { MdPayments } from "react-icons/md";
 import { CustomTable } from "../ui/CustomTable";
 import { useGetSalesQuery, useGetCustomersQuery, useGetVouchersQuery, useGetReturnsQuery } from "@/store/apiSlice";
 import { CustomSpinner } from "../ui/CustomSpinner";
-import { useAuth } from "@/hooks/useAuth";
 import { useSystemSettings } from "@/hooks/useSystemSettings";
 import { useNavigate } from "react-router-dom";
 import SearchBar from "../ui/SearchBar";
 
 const BalanceReceivable = () => {
-  const { isSuperAdmin } = useAuth();
   const navigate = useNavigate();
   const { customerCreditDays } = useSystemSettings();
   const [searchQuery, setSearchQuery] = useState("");
@@ -71,12 +69,7 @@ const BalanceReceivable = () => {
         }
 
         customerMap[customerKey].totalSales += Number(sale.totalAmount);
-        
-        if (isSuperAdmin) {
-          customerMap[customerKey].pendingBalance += Number(sale.balance) + Number(sale.discount || 0);
-        } else {
-          customerMap[customerKey].pendingBalance += Number(sale.balance);
-        }
+        customerMap[customerKey].pendingBalance += Number(sale.balance) || 0;
 
         if (Number(sale.balance) > 0) {
           const currentSaleDate = new Date(sale.saleDate).getTime();
@@ -90,7 +83,8 @@ const BalanceReceivable = () => {
       .filter(
         (v: any) =>
           v.relatedEntityType === "CUSTOMER" &&
-          v.status === "APPROVED"
+          v.status === "APPROVED" &&
+          !v.sourceModule
       )
       .forEach((voucher: any) => {
         const customerKey = voucher.relatedEntityId;

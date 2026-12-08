@@ -216,7 +216,7 @@ export const SupplierHistoryModal = ({
             <Tabs.Trigger value="vouchers">Voucher History</Tabs.Trigger>
             <Tabs.Trigger value="ledger">Supplier Ledger</Tabs.Trigger>
             <Tabs.Trigger value="otherLedger">
-              Other Ledger (Direct Sales)
+              Direct Sales Payments
               {(supplier.directSales?.length || 0) > 0 && (
                 <Badge ml={2} colorPalette="purple" size="xs" variant="solid">
                   {supplier.directSales?.length}
@@ -510,7 +510,7 @@ export const SupplierHistoryModal = ({
             <Stack gap={3}>
               <HStack justify="space-between">
                 <Text fontWeight="bold" fontSize="lg">
-                  Direct Sales Payments (Other Ledger)
+                  Direct Sales Payments
                 </Text>
                 {(supplier.directSales || []).length > 0 && (
                   <Button

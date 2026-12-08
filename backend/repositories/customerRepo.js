@@ -94,11 +94,6 @@ export const mergeCustomersInDB = async (winnerId, loserIds, winnerData) => {
         `UPDATE returns SET customer_id = ? WHERE customer_id = ?`,
         [winnerId, loserId]
       );
-      // Re-route internal ledgers
-      await connection.query(
-        `UPDATE internal_ledgers SET entity_id = ? WHERE entity_id = ? AND entity_type = 'CUSTOMER'`,
-        [winnerId, loserId]
-      );
       // Delete the loser
       await connection.query(`DELETE FROM customers WHERE id = ?`, [loserId]);
     }

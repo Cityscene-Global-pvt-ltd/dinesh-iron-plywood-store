@@ -33,7 +33,6 @@ export const apiSlice = createApi({
     "Expenses",
     "Notifications",
     "Accounting",
-    "InternalLedger",
     "Customers",
     "Leaves",
     "Advances",
@@ -100,7 +99,7 @@ export const apiSlice = createApi({
         url: `api/suppliers/${id}`,
         method: "DELETE",
       }),
-      invalidatesTags: ["Supplier", "InternalLedger", "Accounting"],
+      invalidatesTags: ["Supplier", "Accounting"],
     }),
     addSupplierOrder: builder.mutation({
       query: (data) => ({ url: "api/suppliers/orders", method: "post", data }),
@@ -178,7 +177,6 @@ export const apiSlice = createApi({
         "Inventory",
         "Notifications",
         "References",
-        "InternalLedger",
         "Accounting",
       ],
     }),
@@ -192,7 +190,6 @@ export const apiSlice = createApi({
         "Sales",
         "Notifications",
         "References",
-        "InternalLedger",
         "Inventory",
         "Accounting",
       ],
@@ -206,7 +203,6 @@ export const apiSlice = createApi({
         "Sales",
         "Inventory",
         "Notifications",
-        "InternalLedger",
         "Accounting",
       ],
     }),
@@ -220,7 +216,7 @@ export const apiSlice = createApi({
         method: "PUT",
         data: body,
       }),
-      invalidatesTags: ["Sales", "Customers", "Inventory", "InternalLedger"],
+      invalidatesTags: ["Sales", "Customers", "Inventory"],
     }),
     addReturn: builder.mutation({
       query: (data) => ({ url: "api/sales/return", method: "post", data }),
@@ -235,7 +231,7 @@ export const apiSlice = createApi({
         url: `api/sales/return/${id}`,
         method: "DELETE",
       }),
-      invalidatesTags: ["Sales", "Inventory", "Notifications", "InternalLedger"],
+      invalidatesTags: ["Sales", "Inventory", "Notifications"],
     }),
     getEmployees: builder.query<any[], void>({
       query: () => ({ url: "api/employees", method: "get" }),
@@ -305,6 +301,25 @@ export const apiSlice = createApi({
     getReferenceRedemptions: builder.query<any[], string>({
       query: (id) => ({ url: `api/references/${id}/redemptions`, method: "GET" }),
       providesTags: ["References"],
+    }),
+    getReferencePointsLedger: builder.query<any[], string>({
+      query: (id) => ({ url: `api/references/${id}/points-ledger`, method: "GET" }),
+      providesTags: ["References"],
+    }),
+    adjustReferencePoints: builder.mutation({
+      query: ({ id, ...body }) => ({
+        url: `api/references/${id}/adjust-points`,
+        method: "POST",
+        data: body,
+      }),
+      invalidatesTags: ["References"],
+    }),
+    deletePointAdjustment: builder.mutation({
+      query: (entryId) => ({
+        url: `api/references/points-ledger/${entryId}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["References"],
     }),
     getAllRedemptions: builder.query<any[], void>({
       query: () => ({ url: "api/references/redemptions/all", method: "GET" }),
@@ -418,9 +433,25 @@ export const apiSlice = createApi({
       query: () => ({ url: "api/accounting", method: "get" }),
       providesTags: ["Accounting"],
     }),
+    getAccountingOverview: builder.query<any, void>({
+      query: () => ({ url: "api/accounting/overview", method: "get" }),
+      providesTags: ["Accounting", "Sales", "Supplier", "Customers", "Expenses", "Settings"],
+    }),
+    getDirectSettlements: builder.query<any[], void>({
+      query: () => ({ url: "api/accounting/direct-settlements", method: "get" }),
+      providesTags: ["Accounting", "Sales", "Supplier"],
+    }),
+    getPartyLedger: builder.query<any, { entityType: "CUSTOMER" | "SUPPLIER"; entityId: string }>({
+      query: ({ entityType, entityId }) => ({
+        url: "api/accounting/party-ledger",
+        method: "get",
+        params: { entityType, entityId },
+      }),
+      providesTags: ["Accounting", "Sales", "Supplier", "Customers"],
+    }),
     addVoucher: builder.mutation({
       query: (data) => ({ url: "api/accounting", method: "post", data }),
-      invalidatesTags: ["Accounting"],
+      invalidatesTags: ["Accounting", "Customers", "Supplier"],
     }),
     updateVoucher: builder.mutation({
       query: ({ id, ...body }) => ({
@@ -428,14 +459,14 @@ export const apiSlice = createApi({
         method: "PUT",
         data: body,
       }),
-      invalidatesTags: ["Accounting"],
+      invalidatesTags: ["Accounting", "Customers", "Supplier"],
     }),
     deleteVoucher: builder.mutation({
       query: (id) => ({
         url: `api/accounting/${id}`,
         method: "DELETE",
       }),
-      invalidatesTags: ["Accounting", "InternalLedger", "Sales"],
+      invalidatesTags: ["Accounting", "Sales", "Customers", "Supplier"],
     }),
     approveVoucher: builder.mutation({
       query: ({ id, status }) => ({
@@ -443,7 +474,15 @@ export const apiSlice = createApi({
         method: "PUT",
         data: { status }
       }),
-      invalidatesTags: ["Accounting", "InternalLedger", "Sales"],
+      invalidatesTags: ["Accounting", "Sales", "Customers", "Supplier"],
+    }),
+    updateChequeStatus: builder.mutation({
+      query: ({ id, ...body }) => ({
+        url: `api/accounting/cheques/${id}/status`,
+        method: "PUT",
+        data: body,
+      }),
+      invalidatesTags: ["Accounting", "Sales", "Supplier", "Customers"],
     }),
     updateSalePayment: builder.mutation({
       query: ({ id, ...paymentData }) => ({
@@ -451,14 +490,14 @@ export const apiSlice = createApi({
         method: "POST",
         data: paymentData,
       }),
-      invalidatesTags: ["Sales", "Accounting", "Supplier", "InternalLedger"],
+      invalidatesTags: ["Sales", "Accounting", "Supplier"],
     }),
     deleteSalePayment: builder.mutation({
       query: (paymentId) => ({
         url: `api/sales/payment/${paymentId}`,
         method: "DELETE",
       }),
-      invalidatesTags: ["Sales", "Accounting", "Supplier", "InternalLedger"],
+      invalidatesTags: ["Sales", "Accounting", "Supplier"],
     }),
     uploadInventory: builder.mutation({
       query: (formData) => ({
@@ -492,30 +531,6 @@ export const apiSlice = createApi({
       }),
       invalidatesTags: ["Supplier"],
     }),
-    getInternalLedgers: builder.query<any, string | void>({
-      query: (type) => ({
-        url: "api/internal-ledger",
-        method: "get",
-        params: type ? { type } : undefined,
-      }),
-      providesTags: ["InternalLedger"],
-    }),
-    addInternalLedgerPayment: builder.mutation({
-      query: (body) => ({
-        url: "api/internal-ledger/payment",
-        method: "post",
-        data: body,
-      }),
-      invalidatesTags: ["InternalLedger", "Accounting"],
-    }),
-    deleteInternalLedgerPayment: builder.mutation({
-      query: ({ paymentId, ledgerId }) => ({
-        url: `api/internal-ledger/payment/${paymentId}`,
-        method: "DELETE",
-        params: { ledgerId },
-      }),
-      invalidatesTags: ["InternalLedger", "Accounting"],
-    }),
     getCustomers: builder.query<any[], void>({
       query: () => ({ url: "api/customers", method: "get" }),
       providesTags: ["Customers"],
@@ -541,7 +556,7 @@ export const apiSlice = createApi({
     }),
     mergeCustomers: builder.mutation({
       query: (data) => ({ url: "api/customers/merge", method: "post", data }),
-      invalidatesTags: ["Customers", "Sales", "InternalLedger"],
+      invalidatesTags: ["Customers", "Sales"],
     }),
     getLeaves: builder.query<any[], void>({
       query: () => ({ url: "api/leaves", method: "get" }),
@@ -651,6 +666,9 @@ export const {
   useRedeemReferencePointsMutation,
   useGetReferenceRedemptionsQuery,
   useLazyGetReferenceRedemptionsQuery,
+  useGetReferencePointsLedgerQuery,
+  useAdjustReferencePointsMutation,
+  useDeletePointAdjustmentMutation,
   useGetAllRedemptionsQuery,
   useCancelRedemptionMutation,
   useGetSettingsQuery,
@@ -668,9 +686,13 @@ export const {
   useClearAllNotificationsMutation,
   useSendInvoiceMailMutation,
   useGetVouchersQuery,
+  useGetAccountingOverviewQuery,
+  useGetDirectSettlementsQuery,
+  useGetPartyLedgerQuery,
   useAddVoucherMutation,
   useUpdateVoucherMutation,
   useDeleteVoucherMutation,
+  useUpdateChequeStatusMutation,
   useUpdateSalePaymentMutation,
   useDeleteSalePaymentMutation,
   useUploadInventoryMutation,
@@ -680,9 +702,6 @@ export const {
   useUpdateSupplierOrderMutation,
   useDeleteSupplierOrderMutation,
   useReceivePurchaseOrderMutation,
-  useGetInternalLedgersQuery,
-  useAddInternalLedgerPaymentMutation,
-  useDeleteInternalLedgerPaymentMutation,
   useGetCustomersQuery,
   useAddCustomerMutation,
   useUpdateCustomerMutation,

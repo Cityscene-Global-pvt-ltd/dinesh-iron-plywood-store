@@ -26,6 +26,7 @@ export const ReferenceModal = ({
     email: "",
     mobile: "",
     address: "",
+    openingPoints: 0,
   });
 
   useEffect(() => {
@@ -40,6 +41,7 @@ export const ReferenceModal = ({
         email: reference.email || "",
         mobile: reference.mobile || "",
         address: reference.address || "",
+        openingPoints: Number(reference.openingPoints ?? 0),
       });
     } else {
       setFormData({
@@ -47,11 +49,12 @@ export const ReferenceModal = ({
         email: "",
         mobile: "",
         address: "",
+        openingPoints: 0,
       });
     }
   }, [reference, isOpen]);
 
-  const handleChange = (field: keyof Reference, value: string) => {
+  const handleChange = (field: keyof Reference, value: string | number) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
   };
 
@@ -151,7 +154,7 @@ export const ReferenceModal = ({
           </Field.Root>
         </Grid>
 
-        <Grid templateColumns={isViewMode ? "1fr 1fr 1fr" : "1fr"} gap={4}>
+        <Grid templateColumns="1fr 1fr" gap={4}>
           <Field.Root>
             <Field.Label>Email</Field.Label>
             <Input
@@ -162,19 +165,53 @@ export const ReferenceModal = ({
               type="text"
             />
           </Field.Root>
-          {isViewMode && (
+          <Field.Root>
+            <Field.Label>Opening Balance (Points)</Field.Label>
+            <Input
+              value={formData.openingPoints === 0 ? "" : formData.openingPoints ?? ""}
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (raw === "") {
+                  handleChange("openingPoints", 0);
+                  return;
+                }
+                const num = Math.max(0, Math.round(Number(raw) || 0));
+                handleChange("openingPoints", num);
+              }}
+              readOnly={currentMode !== "add"}
+              placeholder="0"
+              type="number"
+              min={0}
+              onKeyDown={(e) =>
+                ["e", "E", "+", "-", "."].includes(e.key) && e.preventDefault()
+              }
+              onWheel={(e) => (e.target as HTMLInputElement).blur()}
+            />
+          </Field.Root>
+        </Grid>
+
+        {(isViewMode || currentMode === "edit") && (
+          <Grid templateColumns="repeat(3, 1fr)" gap={4}>
             <Field.Root>
-              <Field.Label>Points</Field.Label>
+              <Field.Label>Total Points</Field.Label>
               <Input value={formData.points || 0} readOnly />
             </Field.Root>
-          )}
-          {isViewMode && (
             <Field.Root>
-              <Field.Label>Redeemed</Field.Label>
+              <Field.Label>Redeemed Points</Field.Label>
               <Input value={formData.redeemedPoints || 0} readOnly />
             </Field.Root>
-          )}
-        </Grid>
+            <Field.Root>
+              <Field.Label>Available Points</Field.Label>
+              <Input
+                value={Math.max(
+                  0,
+                  Number(formData.points || 0) - Number(formData.redeemedPoints || 0),
+                )}
+                readOnly
+              />
+            </Field.Root>
+          </Grid>
+        )}
 
         <Field.Root>
           <Field.Label>Address</Field.Label>

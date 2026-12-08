@@ -105,7 +105,8 @@ const CustomerPage = () => {
       (v: any) =>
         v.relatedEntityType === "CUSTOMER" &&
         v.relatedEntityId === selectedCustomer.id &&
-        v.status === "APPROVED"
+        v.status === "APPROVED" &&
+        !v.sourceModule
     );
   }, [vouchers, selectedCustomer]);
 

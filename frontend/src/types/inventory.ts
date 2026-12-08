@@ -4,6 +4,11 @@ export interface Product {
   hsn: string;
   category: string;
   type: string;
+  trade?: string;
+  model?: string;
+  code?: string;
+  company?: string;
+  expiryDate?: string;
   unit: string;
   altUnit?: string;
   altUnitConversion?: number;

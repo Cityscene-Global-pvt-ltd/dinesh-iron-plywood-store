@@ -194,6 +194,7 @@ export const processNewSale = async (data, creator, user) => {
   const itemsData = data.items.map((item) => ({
     ...item,
     itemId: uuidv4(),
+    model: item.model ? String(item.model).trim() : null,
     description: item.description ? String(item.description).trim() : null,
     qty: Number(item.qty) || 0,
     basePrice: Number(item.basePrice) || 0,
@@ -217,7 +218,6 @@ export const processNewSale = async (data, creator, user) => {
     "Sales",
     "Inventory",
     "References",
-    "InternalLedger",
     "Supplier",
     "Notifications",
     "Accounting",
@@ -341,7 +341,6 @@ export const modifySale = async (id, data, user) => {
     "Sales",
     "Inventory",
     "References",
-    "InternalLedger",
     "Supplier",
     "Notifications",
     "Accounting",
@@ -427,7 +426,7 @@ export const addSalePayment = async (id, data, user) => {
     userId: user?.id || user?.userId || "SYSTEM",
   });
 
-  emitGlobalUpdate(["Sales", "InternalLedger", "Supplier", "Notifications", "Accounting"]);
+  emitGlobalUpdate(["Sales", "Supplier", "Notifications", "Accounting"]);
 
   const targets = [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }];
   if (!canShowAll && oldSale.sale_type === "PAKKA") {
@@ -467,7 +466,7 @@ export const removePayment = async (paymentId, user) => {
 
   const result = await repo.deletePaymentTx(paymentId);
 
-  emitGlobalUpdate(["Sales", "InternalLedger", "Supplier", "Notifications", "Accounting"]);
+  emitGlobalUpdate(["Sales", "Supplier", "Notifications", "Accounting"]);
 
   const targets = [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }];
   if (!isSuperAdminAction && saleDetails.saleType === "PAKKA") {
@@ -506,7 +505,6 @@ export const removeSale = async (id, user) => {
     "Notifications",
     "Inventory",
     "References",
-    "InternalLedger",
     "Supplier",
     "Accounting",
   ]);
@@ -665,7 +663,6 @@ export const removeReturn = async (returnId, user) => {
     "Notifications",
     "Inventory",
     "References",
-    "InternalLedger",
     "Supplier",
     "Accounting",
   ]);

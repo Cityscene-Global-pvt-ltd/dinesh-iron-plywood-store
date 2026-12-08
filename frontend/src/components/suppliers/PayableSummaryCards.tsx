@@ -41,7 +41,7 @@ const PayableSummaryCards = ({ suppliers, vouchers = [] }: Props) => {
   );
 
   vouchers.forEach((v: any) => {
-    if (v.status === "APPROVED" && v.relatedEntityType === "SUPPLIER") {
+    if (v.status === "APPROVED" && v.relatedEntityType === "SUPPLIER" && !v.sourceModule) {
       const amt = Number(v.amount) || 0;
       if (v.transactionSide === "DEBIT") {
         totals.amountPaid += amt;

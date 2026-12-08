@@ -12,6 +12,7 @@ interface Props {
   onView: (voucher: any) => void;
   onApprove?: (id: string, status: string) => void;
   loading: boolean;
+  runningBalanceMap?: Record<string, number>;
 }
 
 export const VoucherList = ({
@@ -21,15 +22,18 @@ export const VoucherList = ({
   onView,
   onApprove,
   loading,
+  runningBalanceMap,
 }: Props) => {
   const { isSuperAdmin, isAdmin } = useAuth();
+  const hasRunning = Boolean(runningBalanceMap);
   const columns = [
     { label: "S.No", align: "start" as const },
     { label: "Date", align: "start" as const },
-    { label: "Type", align: "start" as const },
+    { label: "Account & Type", align: "start" as const },
     { label: "Particulars & Narration", align: "start" as const },
     { label: "Mode", align: "center" as const },
     { label: "Amount", align: "end" as const },
+    ...(hasRunning ? [{ label: "Balance", align: "end" as const }] : []),
     { label: "Status", align: "center" as const },
     { label: "Actions", align: "center" as const },
   ];
@@ -60,6 +64,12 @@ export const VoucherList = ({
             Expense
           </Badge>
         );
+      case "DIRECT_SETTLEMENT":
+        return (
+          <Badge colorPalette="teal" variant="solid">
+            Direct Paid
+          </Badge>
+        );
       default:
         return <Badge colorPalette="gray">General</Badge>;
     }
@@ -74,6 +84,27 @@ export const VoucherList = ({
       default:
         return <Badge colorPalette="yellow">Pending</Badge>;
     }
+  };
+
+  const getChequeBadge = (chequeStatus?: string) => {
+    if (!chequeStatus) return null;
+    const color =
+      chequeStatus === "CLEARED"
+        ? "green"
+        : chequeStatus === "BOUNCED"
+          ? "red"
+          : "orange";
+    return (
+      <Badge colorPalette={color} variant="subtle" size="xs" mt={1}>
+        Cheque: {chequeStatus}
+      </Badge>
+    );
+  };
+
+  const formatAccount = (bankName?: string) => {
+    if (!bankName || bankName === "CASH") return "Cash in Hand";
+    if (bankName === "DIRECT_TO_SUPPLIER") return "Direct Cust -> Supplier";
+    return bankName;
   };
 
   if (loading) return <CustomSpinner message="Fetching Vouchers..." />;
@@ -111,11 +142,20 @@ export const VoucherList = ({
                 </HStack>
                 {voucher.bankName && (
                   <Text fontSize="xs" color="brand.700" fontWeight="medium">
-                    {voucher.bankName}
+                    {formatAccount(voucher.bankName)}
                   </Text>
                 )}
-                {voucher.relatedEntityType !== 'NONE' && voucher.relatedEntityType && (
-                   <Text fontSize="xs" color="gray.500" fontWeight="bold">Ref: {voucher.relatedEntityType}</Text>
+                {(voucher.customerName || voucher.supplierName) ? (
+                  <Text fontSize="xs" color="gray.600" fontWeight="semibold">
+                    {voucher.customerName || voucher.supplierName}
+                  </Text>
+                ) : (
+                  voucher.relatedEntityType !== "NONE" &&
+                  voucher.relatedEntityType && (
+                    <Text fontSize="xs" color="gray.500" fontWeight="bold">
+                      Ref: {voucher.relatedEntityType}
+                    </Text>
+                  )
                 )}
               </Stack>
             </Table.Cell>
@@ -132,14 +172,18 @@ export const VoucherList = ({
             </Table.Cell>
 
             <Table.Cell py={4} px={4} textAlign="center">
-              <Badge variant="outline" size="sm" colorPalette="blue">
-                {voucher.paymentMode?.replace("_", " ")}
-              </Badge>
-              {voucher.referenceNo && (
-                <Text fontSize="xs" fontFamily="mono" color="gray.500" mt={1}>
-                  {voucher.referenceNo}
-                </Text>
-              )}
+              <Stack gap={0.5} align="center">
+                <Badge variant="outline" size="sm" colorPalette="blue">
+                  {voucher.paymentMode?.replace("_", " ")}
+                </Badge>
+                {voucher.referenceNo && (
+                  <Text fontSize="xs" fontFamily="mono" color="gray.500" mt={0.5}>
+                    {voucher.referenceNo}
+                  </Text>
+                )}
+                {voucher.paymentMode === "CHEQUE" &&
+                  getChequeBadge(voucher.chequeStatus)}
+              </Stack>
             </Table.Cell>
 
             <Table.Cell py={4} px={4} textAlign="right">
@@ -147,7 +191,11 @@ export const VoucherList = ({
                 fontWeight="bold"
                 fontSize="sm"
                 color={
-                  voucher.transactionSide === "CREDIT" ? "green.600" : "red.600"
+                  voucher.transactionSide === "CREDIT"
+                    ? "green.600"
+                    : voucher.transactionSide === "DIRECT"
+                      ? "teal.600"
+                      : "red.600"
                 }
               >
                 ₹
@@ -156,6 +204,18 @@ export const VoucherList = ({
                 })}
               </Text>
             </Table.Cell>
+
+            {hasRunning && (
+              <Table.Cell py={4} px={4} textAlign="right">
+                <Text fontWeight="semibold" fontSize="sm" color="brand.800">
+                  ₹
+                  {Number(runningBalanceMap?.[voucher.id] ?? 0).toLocaleString(
+                    "en-IN",
+                    { minimumFractionDigits: 2 },
+                  )}
+                </Text>
+              </Table.Cell>
+            )}
 
             <Table.Cell py={4} px={4} textAlign="center">
               <Stack gap={2} align="center">
@@ -184,7 +244,8 @@ export const VoucherList = ({
                   <MdVisibility />
                 </IconButton>
 
-                {!voucher.sourceModule && (
+                {!voucher.sourceModule &&
+                  voucher.voucherType !== "DIRECT_SETTLEMENT" && (
                   <>
                     <IconButton
                       variant="ghost"

@@ -6,6 +6,9 @@ import {
   updateReference,
   redeemPoints,
   getReferenceRedemptions,
+  getReferencePointsLedger,
+  adjustReferencePoints,
+  deletePointAdjustment,
   getAllRedemptions,
   cancelRedemption,
   importReferencesController,
@@ -16,6 +19,7 @@ const router = express.Router();
 
 router.get("/redemptions/all", getAllRedemptions);
 router.delete("/redemptions/:redemptionId", cancelRedemption);
+router.delete("/points-ledger/:entryId", deletePointAdjustment);
 
 router.post("/", createReference);
 router.get("/", getAllReferences);
@@ -24,6 +28,8 @@ router.delete("/:id", deleteReference);
 
 router.post("/:id/redeem", redeemPoints);
 router.get("/:id/redemptions", getReferenceRedemptions);
+router.get("/:id/points-ledger", getReferencePointsLedger);
+router.post("/:id/adjust-points", adjustReferencePoints);
 router.post("/upload-references", upload.single("file"), importReferencesController);
 
 export default router;

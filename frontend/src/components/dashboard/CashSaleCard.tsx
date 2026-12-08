@@ -1,15 +1,14 @@
 import { Box, HStack, Text, VStack, Center, Grid } from "@chakra-ui/react";
 import { MdMonetizationOn, MdAccountBalanceWallet } from "react-icons/md";
-import { useGetSalesQuery, useGetInternalLedgersQuery } from "@/store/apiSlice";
+import { useGetSalesQuery } from "@/store/apiSlice";
 import { CustomSpinner } from "../ui/CustomSpinner";
 import { getISTDateString } from "@/utils/dateUtils";
 
 const CashSaleCard = () => {
   const { data: sales, isLoading: isSalesLoading, isError: isSalesError } = useGetSalesQuery();
-  const { data: ledgers, isLoading: isLedgersLoading, isError: isLedgersError } = useGetInternalLedgersQuery("CUSTOMER");
 
-  if (isSalesLoading || isLedgersLoading) return <CustomSpinner message="Calculating Sales..." />;
-  if (isSalesError || isLedgersError) return <Center p={10}><Text color="red.600">Error loading sales data</Text></Center>;
+  if (isSalesLoading) return <CustomSpinner message="Calculating Sales..." />;
+  if (isSalesError) return <Center p={10}><Text color="red.600">Error loading sales data</Text></Center>;
 
   const todayStr = getISTDateString(new Date());
 
@@ -47,22 +46,6 @@ const CashSaleCard = () => {
           totalOnline += amt;
         }
       }
-    }
-  });
-
-  (ledgers || []).forEach((ledger: any) => {
-    if (ledger.payments && Array.isArray(ledger.payments)) {
-      ledger.payments.forEach((payment: any) => {
-         const payDate = getISTDateString(payment.paymentDate);
-         if (payDate === todayStr) {
-           const amt = Number(payment.amount) || 0;
-           if (payment.paymentMode === "CASH") {
-             totalCash += amt;
-           } else {
-             totalOnline += amt;
-           }
-         }
-      });
     }
   });
 

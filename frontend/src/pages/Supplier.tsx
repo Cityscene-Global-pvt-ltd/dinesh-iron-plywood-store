@@ -148,7 +148,8 @@ export const SupplierPage = () => {
     (v: any) =>
       v.relatedEntityType === "SUPPLIER" &&
       v.relatedEntityId === selectedSupplierId &&
-      v.status === "APPROVED"
+      v.status === "APPROVED" &&
+      !v.sourceModule
   );
 
   const activeCompanyData = companyData;
