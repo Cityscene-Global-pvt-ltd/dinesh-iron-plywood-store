@@ -86,7 +86,7 @@ export const processNewSale = async (data, creator, user) => {
     // Check for duplicate mobile
     const existingCustomer = await customerRepo.getCustomerByMobileDB(data.customerMobile);
     if (existingCustomer) {
-      throw new Error(`Mobile number ${data.customerMobile} already belongs to an existing customer. Please select them from the dropdown.`);
+      throw new Error(`Mobile number ${data.customerMobile} already belongs to existing customer '${existingCustomer.name}'. Please select '${existingCustomer.name}' instead.`);
     }
 
     finalCustomerId = uuidv4();

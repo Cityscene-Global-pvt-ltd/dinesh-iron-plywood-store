@@ -46,6 +46,36 @@ const generateUUID = (): string => {
     return v.toString(16);
   });
 };
+
+const editDistance = (a: string, b: string): number => {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  const dp: number[] = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = dp[0] ?? 0;
+    dp[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const temp = dp[j] ?? 0;
+      dp[j] =
+        a[i - 1] === b[j - 1]
+          ? prev
+          : 1 + Math.min(prev, dp[j] ?? 0, dp[j - 1] ?? 0);
+      prev = temp;
+    }
+  }
+  return dp[b.length] ?? 0;
+};
+
+const isFuzzyCustomerMatch = (query: string, name: string): boolean => {
+  const q = query.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+  const n = name.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (q.length < 3 || !n) return false;
+  if (n.includes(q)) return true;
+  const threshold = q.length <= 4 ? 1 : 2;
+  const targetSlice = n.slice(0, Math.min(n.length, q.length + 2));
+  return editDistance(q, targetSlice) <= threshold || editDistance(q, n) <= threshold;
+};
 import { toast } from "@/utils/toast";
 import {
   useGetReferencesQuery,
@@ -90,6 +120,7 @@ export const SalesModal = ({
   const [currentMode, setCurrentMode] = useState(initialMode);
   const [customerSearch, setCustomerSearch] = useState("");
   const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
+  const [showMobileDropdown, setShowMobileDropdown] = useState(false);
   const [gstType, setGstType] = useState<"LOCAL" | "INTERSTATE" | "NONE">(
     "LOCAL",
   );
@@ -130,17 +161,22 @@ export const SalesModal = ({
     billNo: "",
   });
 
-  const filteredCustomers = useMemo(
-    () =>
-      (allCustomers || [])
-        .filter(
-          (c: any) =>
-            c.name?.toLowerCase().includes(customerSearch.toLowerCase()) ||
-            c.mobile?.includes(customerSearch),
-        )
-        .slice(0, 10),
-    [allCustomers, customerSearch],
-  );
+  const filteredCustomers = useMemo(() => {
+    const q = customerSearch.trim().toLowerCase();
+    if (!q) return [];
+    const exactOrSub = (allCustomers || []).filter(
+      (c: any) =>
+        c.name?.toLowerCase().includes(q) || c.mobile?.includes(customerSearch),
+    );
+    if (exactOrSub.length >= 10) return exactOrSub.slice(0, 10);
+
+    const exactIds = new Set(exactOrSub.map((c: any) => c.id));
+    const fuzzy = (allCustomers || [])
+      .filter((c: any) => !exactIds.has(c.id) && isFuzzyCustomerMatch(q, c.name || ""))
+      .map((c: any) => ({ ...c, _fuzzyMatch: true }));
+
+    return [...exactOrSub, ...fuzzy].slice(0, 10);
+  }, [allCustomers, customerSearch]);
 
   const isView = currentMode === "view";
   const isEdit = currentMode === "edit";
@@ -181,6 +217,31 @@ export const SalesModal = ({
     isOpen: showCustomerDropdown && !isView,
     onSelect: handleSelectCustomerOption,
     onClose: () => setShowCustomerDropdown(false),
+  });
+
+  const mobileClean = (customerData.customerMobile || "").trim();
+  const exactMobileCustomer = useMemo(() => {
+    if (customerData.customerId || !mobileClean) return null;
+    return (allCustomers || []).find(
+      (c: any) => (c.mobile || "").trim() === mobileClean,
+    ) || null;
+  }, [allCustomers, customerData.customerId, mobileClean]);
+
+  const mobileSuggestions = useMemo(() => {
+    if (customerData.customerId || mobileClean.length < 4) return [];
+    return (allCustomers || [])
+      .filter((c: any) => (c.mobile || "").includes(mobileClean))
+      .slice(0, 8);
+  }, [allCustomers, customerData.customerId, mobileClean]);
+
+  const mobileKeyboard = useDropdownKeyboard<any>({
+    items: mobileSuggestions,
+    isOpen: showMobileDropdown && !isView && mobileSuggestions.length > 0,
+    onSelect: (c) => {
+      handleSelectCustomerOption(c);
+      setShowMobileDropdown(false);
+    },
+    onClose: () => setShowMobileDropdown(false),
   });
   const [paymentData, setPaymentData] = useState({
     discount: 0,
@@ -899,7 +960,7 @@ export const SalesModal = ({
       } else {
         const exists = allCustomers.find((c: any) => c.mobile === data.mobile.trim() && c.id !== data.customerId);
         if (exists) {
-          errors.push(`Mobile number ${data.mobile} is already registered to '${exists.name}'. To avoid duplicate ledgers, please select '${exists.name}' from the customer dropdown above.`);
+          errors.push(`Mobile number ${data.mobile} belongs to '${exists.name}'${exists.address ? ` (${exists.address})` : ""}. Click 'Use ${exists.name}' under Mobile Number to select them.`);
         }
       }
     }
@@ -1299,7 +1360,14 @@ export const SalesModal = ({
                               handleSelectCustomerOption(c);
                             }}
                           >
-                            <Text fontSize="sm" fontWeight={isHighlighted ? "bold" : "medium"}>{c.name}</Text>
+                            <Text fontSize="sm" fontWeight={isHighlighted ? "bold" : "medium"}>
+                              {c.name}
+                              {c._fuzzyMatch && (
+                                <Text as="span" fontSize="xs" color="orange.600" ml={1.5}>
+                                  (Similar match)
+                                </Text>
+                              )}
+                            </Text>
                             {c.mobile && <Text fontSize="xs" color="gray.500">{c.mobile}</Text>}
                           </Box>
                         );
@@ -1316,18 +1384,112 @@ export const SalesModal = ({
               </Field.Root>
               <Field.Root>
                 <Field.Label>Mobile Number</Field.Label>
-                <Input
-                  type="number"
-                  placeholder="10-digit mobile"
-                  value={customerData.customerMobile}
-                  onChange={(e) =>
-                    setCustomerData({
-                      ...customerData,
-                      customerMobile: e.target.value,
-                    })
-                  }
-                  readOnly={isView}
-                />
+                <Box position="relative">
+                  <Input
+                    type="number"
+                    placeholder="10-digit mobile"
+                    value={customerData.customerMobile}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCustomerData({
+                        ...customerData,
+                        customerMobile: val,
+                      });
+                      setShowMobileDropdown(!customerData.customerId && val.trim().length >= 4);
+                    }}
+                    onFocus={() => {
+                      if (!customerData.customerId && mobileClean.length >= 4) {
+                        setShowMobileDropdown(true);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (!isView) {
+                        mobileKeyboard.handleKeyDown(e);
+                      }
+                    }}
+                    onBlur={() => {
+                      setTimeout(() => setShowMobileDropdown(false), 200);
+                    }}
+                    readOnly={isView}
+                  />
+                  {showMobileDropdown && !isView && !exactMobileCustomer && mobileSuggestions.length > 0 && (
+                    <Box
+                      position="absolute"
+                      top="100%"
+                      left={0}
+                      right={0}
+                      bg="white"
+                      border="1px solid"
+                      borderColor="gray.200"
+                      borderRadius="md"
+                      maxH="180px"
+                      overflowY="auto"
+                      zIndex={10}
+                      shadow="lg"
+                    >
+                      {mobileSuggestions.map((c: any, idx: number) => {
+                        const isHighlighted = idx === mobileKeyboard.highlightedIndex;
+                        return (
+                          <Box
+                            key={c.id}
+                            ref={mobileKeyboard.setItemRef(idx)}
+                            p={2}
+                            cursor="pointer"
+                            bg={isHighlighted ? "brand.50" : undefined}
+                            _hover={{ bg: "brand.50" }}
+                            onMouseEnter={() => mobileKeyboard.setHighlightedIndex(idx)}
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              handleSelectCustomerOption(c);
+                              setShowMobileDropdown(false);
+                            }}
+                          >
+                            <Text fontSize="sm" fontWeight={isHighlighted ? "bold" : "medium"}>
+                              {c.name}
+                            </Text>
+                            <Text fontSize="xs" color="gray.500">
+                              {c.mobile}
+                              {c.address ? ` · ${c.address}` : ""}
+                            </Text>
+                          </Box>
+                        );
+                      })}
+                    </Box>
+                  )}
+                </Box>
+                {exactMobileCustomer && !isView && (
+                  <Box
+                    mt={1.5}
+                    p={2}
+                    bg="orange.50"
+                    borderWidth="1px"
+                    borderColor="orange.200"
+                    borderRadius="md"
+                  >
+                    <Flex justify="space-between" align="center" gap={2}>
+                      <Box>
+                        <Text fontSize="xs" fontWeight="bold" color="orange.800">
+                          Registered to: {exactMobileCustomer.name}
+                        </Text>
+                        {exactMobileCustomer.address && (
+                          <Text fontSize="2xs" color="orange.700" truncate maxW="180px">
+                            {exactMobileCustomer.address}
+                          </Text>
+                        )}
+                      </Box>
+                      <Button
+                        size="2xs"
+                        colorPalette="orange"
+                        onClick={() => {
+                          handleSelectCustomerOption(exactMobileCustomer);
+                          setShowMobileDropdown(false);
+                        }}
+                      >
+                        Use {exactMobileCustomer.name}
+                      </Button>
+                    </Flex>
+                  </Box>
+                )}
               </Field.Root>
               <Field.Root>
                 <Field.Label>Customer Email</Field.Label>
