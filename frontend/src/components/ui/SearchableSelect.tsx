@@ -63,7 +63,7 @@ export function SearchableSelect<T extends SearchableOption>({
   onOpenChange,
   disabled = false,
   size = "md",
-  portalled = true,
+  portalled = false,
   maxH = "260px",
   triggerBg = "white",
   triggerBorderColor = "gray.200",
@@ -115,11 +115,17 @@ export function SearchableSelect<T extends SearchableOption>({
     return selectedValue;
   }, [selectedValue, matchedItem, lastMatchedOption]);
 
-  const updatePortalPosition = useCallback(() => {
-    if (!portalled || !triggerRef.current) return;
+  const [openUpwardInline, setOpenUpwardInline] = useState(false);
+
+  const updateDropdownPlacement = useCallback(() => {
+    if (!triggerRef.current) return;
     const rect = triggerRef.current.getBoundingClientRect();
     const spaceBelow = window.innerHeight - rect.bottom;
     const openUpward = spaceBelow < 240 && rect.top > 240;
+    if (!portalled) {
+      setOpenUpwardInline(openUpward);
+      return;
+    }
     setPortalCoords({
       top: openUpward ? rect.top - 4 : rect.bottom + 4,
       left: rect.left,
@@ -130,7 +136,7 @@ export function SearchableSelect<T extends SearchableOption>({
 
   useEffect(() => {
     if (!isOpen) return;
-    updatePortalPosition();
+    const rafId = requestAnimationFrame(() => updateDropdownPlacement());
     const timer = setTimeout(() => {
       searchInputRef.current?.focus();
     }, 10);
@@ -145,23 +151,20 @@ export function SearchableSelect<T extends SearchableOption>({
       }
     };
 
-    const handleReposition = () => updatePortalPosition();
+    const handleReposition = () => updateDropdownPlacement();
 
     document.addEventListener("mousedown", handleOutsideMouseDown);
-    if (portalled) {
-      window.addEventListener("scroll", handleReposition, true);
-      window.addEventListener("resize", handleReposition);
-    }
+    window.addEventListener("scroll", handleReposition, true);
+    window.addEventListener("resize", handleReposition);
 
     return () => {
+      cancelAnimationFrame(rafId);
       clearTimeout(timer);
       document.removeEventListener("mousedown", handleOutsideMouseDown);
-      if (portalled) {
-        window.removeEventListener("scroll", handleReposition, true);
-        window.removeEventListener("resize", handleReposition);
-      }
+      window.removeEventListener("scroll", handleReposition, true);
+      window.removeEventListener("resize", handleReposition);
     };
-  }, [isOpen, portalled, setOpen, updatePortalPosition]);
+  }, [isOpen, setOpen, updateDropdownPlacement]);
 
   const handleSelectItem = useCallback(
     (item: T) => {
@@ -197,8 +200,11 @@ export function SearchableSelect<T extends SearchableOption>({
           ? portalCoords
             ? `${portalCoords.top}px`
             : undefined
-          : "calc(100% + 4px)"
+          : openUpwardInline
+            ? undefined
+            : "calc(100% + 4px)"
       }
+      bottom={!portalled && openUpwardInline ? "calc(100% + 4px)" : undefined}
       left={portalled ? (portalCoords ? `${portalCoords.left}px` : 0) : 0}
       right={portalled ? undefined : 0}
       w={portalled && portalCoords ? `${portalCoords.width}px` : "full"}

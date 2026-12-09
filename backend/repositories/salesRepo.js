@@ -146,6 +146,43 @@ const recordSalePaymentSplitTx = async (connection, saleContext, entry) => {
   return paymentInsertId;
 };
 
+const syncCustomerProfileFromSaleTx = async (
+  connection,
+  { customerId, customerMobile, referenceId },
+) => {
+  if (!customerId) return;
+  const mobileTrim = String(customerMobile || "").trim();
+
+  if (mobileTrim) {
+    const [custRows] = await connection.query(
+      `SELECT id, mobile FROM customers WHERE id = ? LIMIT 1`,
+      [customerId],
+    );
+    if (custRows.length > 0 && (custRows[0].mobile || "").trim() !== mobileTrim) {
+      const [conflict] = await connection.query(
+        `SELECT id, name FROM customers WHERE mobile = ? AND id != ? LIMIT 1`,
+        [mobileTrim, customerId],
+      );
+      if (conflict.length > 0) {
+        throw new Error(
+          `Mobile number ${mobileTrim} belongs to existing customer '${conflict[0].name}'.`,
+        );
+      }
+      await connection.query(
+        `UPDATE customers SET mobile = ?, updated_at = NOW() WHERE id = ?`,
+        [mobileTrim, customerId],
+      );
+    }
+  }
+
+  if (referenceId) {
+    await connection.query(
+      `UPDATE customers SET default_reference_id = ?, updated_at = NOW() WHERE id = ?`,
+      [referenceId, customerId],
+    );
+  }
+};
+
 export const getPaymentByIdDB = async (paymentId) => {
   const [rows] = await db.query(`SELECT * FROM sales_payments WHERE id = ?`, [
     paymentId,
@@ -378,12 +415,11 @@ export const createSaleTx = async (saleData, itemsData) => {
 
     await Promise.all(itemQueries);
 
-    if (saleData.customerId && saleData.referenceId) {
-      await connection.query(
-        `UPDATE customers SET default_reference_id = ?, updated_at = NOW() WHERE id = ?`,
-        [saleData.referenceId, saleData.customerId],
-      );
-    }
+    await syncCustomerProfileFromSaleTx(connection, {
+      customerId: saleData.customerId,
+      customerMobile: saleData.customerMobile,
+      referenceId: saleData.referenceId,
+    });
 
     // Update price history tables for all items
     await updatePriceHistoryTx(connection, saleData.customerId, itemsData, saleData.id, saleData.saleDate);
@@ -443,6 +479,11 @@ export const updateSaleTx = async (id, data) => {
         id,
       ],
     );
+
+    await syncCustomerProfileFromSaleTx(connection, {
+      customerId: data.customerId,
+      customerMobile: data.customerMobile,
+    });
 
     for (let i = 0; i < data.items.length; i++) {
       const item = data.items[i];

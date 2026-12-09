@@ -220,10 +220,17 @@ export const SalesModal = ({
   });
 
   const mobileClean = (customerData.customerMobile || "").trim();
+  const linkedCustomer = useMemo(() => {
+    if (!customerData.customerId) return null;
+    return (allCustomers || []).find((c: any) => c.id === customerData.customerId) || null;
+  }, [allCustomers, customerData.customerId]);
+
   const exactMobileCustomer = useMemo(() => {
-    if (customerData.customerId || !mobileClean) return null;
+    if (!mobileClean) return null;
     return (allCustomers || []).find(
-      (c: any) => (c.mobile || "").trim() === mobileClean,
+      (c: any) =>
+        (c.mobile || "").trim() === mobileClean &&
+        c.id !== customerData.customerId,
     ) || null;
   }, [allCustomers, customerData.customerId, mobileClean]);
 
@@ -953,6 +960,13 @@ export const SalesModal = ({
     if (data.customerId) {
       if (!data.mobile || data.mobile.trim() === "") {
         errors.push(`${data.name} does not have a mobile number. A mobile number is required to process a sale. Please update their profile first.`);
+      } else {
+        const conflict = allCustomers.find(
+          (c: any) => c.mobile === data.mobile.trim() && c.id !== data.customerId,
+        );
+        if (conflict) {
+          errors.push(`Mobile number ${data.mobile} belongs to another customer '${conflict.name}'. Switch to '${conflict.name}' or enter a different mobile number.`);
+        }
       }
     } else {
       if (!data.mobile || data.mobile.trim() === "") {
@@ -1469,7 +1483,9 @@ export const SalesModal = ({
                     <Flex justify="space-between" align="center" gap={2}>
                       <Box>
                         <Text fontSize="xs" fontWeight="bold" color="orange.800">
-                          Registered to: {exactMobileCustomer.name}
+                          {customerData.customerId
+                            ? `Number belongs to another customer: ${exactMobileCustomer.name}`
+                            : `Registered to: ${exactMobileCustomer.name}`}
                         </Text>
                         {exactMobileCustomer.address && (
                           <Text fontSize="2xs" color="orange.700" truncate maxW="180px">
@@ -1485,11 +1501,20 @@ export const SalesModal = ({
                           setShowMobileDropdown(false);
                         }}
                       >
-                        Use {exactMobileCustomer.name}
+                        {customerData.customerId ? `Switch to ${exactMobileCustomer.name}` : `Use ${exactMobileCustomer.name}`}
                       </Button>
                     </Flex>
                   </Box>
                 )}
+                {!exactMobileCustomer &&
+                  !isView &&
+                  linkedCustomer &&
+                  mobileClean &&
+                  (linkedCustomer.mobile || "").trim() !== mobileClean && (
+                    <Text fontSize="2xs" color="blue.600" mt={1}>
+                      Saving this bill will update {linkedCustomer.name}&apos;s saved mobile number (previously {linkedCustomer.mobile || "empty"}).
+                    </Text>
+                  )}
               </Field.Root>
               <Field.Root>
                 <Field.Label>Customer Email</Field.Label>
@@ -1895,7 +1920,7 @@ export const SalesModal = ({
           </Box>
         )}
 
-        <Box borderWidth="1px" borderRadius="lg" overflow="hidden">
+        <Box borderWidth="1px" borderRadius="lg">
           <CustomTable
             columns={columns}
             data={selectedItems}
@@ -2190,6 +2215,7 @@ export const SalesModal = ({
                   }}
                   searchValue={productSearch}
                   onSearchChange={setProductSearch}
+                  portalled={false}
                   triggerBg="white"
                   placeholder="Search and add product to bill..."
                   searchPlaceholder="Search name, model, code, company or hsn..."
@@ -2212,7 +2238,7 @@ export const SalesModal = ({
               </Field.Root>
             </Box>
           )}
-          <Box p={4} bg="brand.50" borderTopWidth="1px">
+          <Box p={4} bg="brand.50" borderTopWidth="1px" borderBottomRadius="lg">
             <HStack justify="space-between">
               <Text fontSize="md" fontWeight="bold">
                 Total Amount:
