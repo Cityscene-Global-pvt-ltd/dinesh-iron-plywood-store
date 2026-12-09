@@ -103,22 +103,56 @@ export const runAutoMigrations = async () => {
     `),
   );
 
-  // 7. Reference redemptions table
+  // 7. Reference redemptions table & full schema alignment
   await runSafe("reference_redemptions", () =>
     db.query(`
       CREATE TABLE IF NOT EXISTS reference_redemptions (
-        id VARCHAR(50) PRIMARY KEY,
+        id VARCHAR(36) PRIMARY KEY,
         reference_id VARCHAR(36) NOT NULL,
-        points_redeemed INT NOT NULL,
-        redemption_type ENUM('CASH', 'BANK_TRANSFER', 'UPI', 'DISCOUNT_VOUCHER', 'GIFT') DEFAULT 'CASH',
-        amount DECIMAL(12,2) DEFAULT 0.00,
-        remarks TEXT,
-        created_by VARCHAR(50),
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        points INT NOT NULL DEFAULT 0,
+        amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+        payment_mode VARCHAR(50) NOT NULL DEFAULT 'CASH',
+        bank_name VARCHAR(100) DEFAULT NULL,
+        reference_no VARCHAR(100) DEFAULT NULL,
+        notes TEXT,
+        redemption_date DATE DEFAULT NULL,
+        created_by VARCHAR(100) DEFAULT NULL,
+        created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         INDEX idx_ref_id (reference_id)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     `),
   );
+  await runSafe("reference_redemptions.align_columns", async () => {
+    await ensureColumn("reference_redemptions", "points", "points INT NOT NULL DEFAULT 0");
+    await ensureColumn("reference_redemptions", "payment_mode", "payment_mode VARCHAR(50) NOT NULL DEFAULT 'CASH'");
+    await ensureColumn("reference_redemptions", "bank_name", "bank_name VARCHAR(100) DEFAULT NULL");
+    await ensureColumn("reference_redemptions", "reference_no", "reference_no VARCHAR(100) DEFAULT NULL");
+    await ensureColumn("reference_redemptions", "notes", "notes TEXT DEFAULT NULL");
+    await ensureColumn("reference_redemptions", "redemption_date", "redemption_date DATE DEFAULT NULL");
+    await ensureColumn("reference_redemptions", "updated_at", "updated_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP");
+
+    const [legacyCols] = await db.query(
+      `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'reference_redemptions'
+         AND COLUMN_NAME IN ('points_redeemed', 'redemption_type', 'remarks')`,
+    );
+    const legacySet = new Set(legacyCols.map((c) => c.COLUMN_NAME));
+
+    if (legacySet.has("points_redeemed")) {
+      await db.query("ALTER TABLE reference_redemptions MODIFY COLUMN points_redeemed INT NULL DEFAULT 0");
+      await db.query("UPDATE reference_redemptions SET points = COALESCE(NULLIF(points, 0), points_redeemed, 0)");
+    }
+    if (legacySet.has("redemption_type")) {
+      await db.query("UPDATE reference_redemptions SET payment_mode = COALESCE(NULLIF(payment_mode, ''), CAST(redemption_type AS CHAR), 'CASH')");
+    }
+    if (legacySet.has("remarks")) {
+      await db.query("UPDATE reference_redemptions SET notes = COALESCE(notes, remarks)");
+    }
+    await db.query(
+      "UPDATE reference_redemptions SET redemption_date = COALESCE(redemption_date, DATE(created_at), CURRENT_DATE) WHERE redemption_date IS NULL",
+    );
+  });
 
   // 8. Ensure company_details & dummy_company_details default rows exist
   await runSafe("company_details", async () => {
@@ -155,9 +189,6 @@ export const runAutoMigrations = async () => {
   );
   await runSafe("supplier_payments.bank_name", () =>
     ensureColumn("supplier_payments", "bank_name", "bank_name VARCHAR(100) DEFAULT NULL AFTER method"),
-  );
-  await runSafe("reference_redemptions.bank_name", () =>
-    ensureColumn("reference_redemptions", "bank_name", "bank_name VARCHAR(100) DEFAULT NULL AFTER payment_mode"),
   );
   await runSafe("expenses.bank_name", () =>
     ensureColumn("expenses", "bank_name", "bank_name VARCHAR(100) DEFAULT NULL AFTER method"),

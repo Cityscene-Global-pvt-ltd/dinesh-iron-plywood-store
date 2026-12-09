@@ -164,7 +164,7 @@ export const fetchDirectSettlementsDB = async () => {
       s.customer_name AS customer_name,
       sp.supplier_id AS supplier_id,
       sup.name AS supplier_name,
-      sp.created_at AS created_at
+      sp.payment_date AS created_at
     FROM sales_payments sp
     JOIN sales s ON sp.sale_id = s.id
     LEFT JOIN suppliers sup ON sp.supplier_id = sup.id
@@ -470,12 +470,12 @@ export const getCustomerLedgerDataDB = async (customerId) => {
   const [payments] = await db.query(
     `SELECT sp.id, sp.sale_id, s.invoice_number, sp.payment_mode, sp.recipient_type,
             sp.bank_name, sp.supplier_id, sup.name AS supplier_name, sp.reference_number,
-            sp.cheque_status, sp.amount, sp.payment_date, sp.created_at
+            sp.cheque_status, sp.amount, sp.payment_date, sp.payment_date AS created_at
      FROM sales_payments sp
      JOIN sales s ON sp.sale_id = s.id
      LEFT JOIN suppliers sup ON sp.supplier_id = sup.id
      WHERE s.customer_id = ?
-     ORDER BY sp.payment_date ASC, sp.created_at ASC`,
+     ORDER BY sp.payment_date ASC, sp.id ASC`,
     [customerId],
   );
 
@@ -543,7 +543,7 @@ export const getSupplierLedgerDataDB = async (supplierId) => {
        sp.reference_number,
        sp.cheque_status,
        sp.amount,
-       sp.created_at
+       sp.payment_date AS created_at
      FROM sales_payments sp
      JOIN sales s ON sp.sale_id = s.id
      WHERE sp.recipient_type = 'SUPPLIER'

@@ -281,8 +281,8 @@ const SalesGraph = () => {
           </HStack>
         </HStack>
 
-        <Box h="300px" w="100%">
-          <ResponsiveContainer width="100%" height="100%">
+        <Box h="300px" w="100%" minW={0}>
+          <ResponsiveContainer width="100%" height={300} minWidth={0}>
             <AreaChart data={chartData}>
               <defs>
                 <linearGradient id="colorSlope" x1="0" y1="0" x2="0" y2="1">

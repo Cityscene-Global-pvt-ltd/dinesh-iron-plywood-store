@@ -207,7 +207,7 @@ export const getRedemptionsByReferenceIdDB = async (referenceId) => {
      FROM reference_redemptions rr
      JOIN \`references\` r ON rr.reference_id = r.id
      WHERE rr.reference_id = ?
-     ORDER BY rr.redemption_date DESC, rr.created_at DESC`,
+     ORDER BY COALESCE(rr.redemption_date, DATE(rr.created_at)) DESC, rr.created_at DESC`,
     [referenceId],
   );
   return rows;
@@ -218,7 +218,7 @@ export const getAllRedemptionsDB = async () => {
     `SELECT rr.*, r.name as reference_name, r.reference_number, r.mobile as reference_mobile
      FROM reference_redemptions rr
      JOIN \`references\` r ON rr.reference_id = r.id
-     ORDER BY rr.redemption_date DESC, rr.created_at DESC`,
+     ORDER BY COALESCE(rr.redemption_date, DATE(rr.created_at)) DESC, rr.created_at DESC`,
   );
   return rows;
 };
@@ -456,34 +456,34 @@ export const deletePointTransactionTx = async (entryId) => {
 export const getReferencePointsLedgerDB = async (referenceId) => {
   const [rows] = await db.query(
     `SELECT
-       id,
-       reference_id,
-       entry_type,
+       CONVERT(id USING utf8mb4) COLLATE utf8mb4_unicode_ci AS id,
+       CONVERT(reference_id USING utf8mb4) COLLATE utf8mb4_unicode_ci AS reference_id,
+       CONVERT(CAST(entry_type AS CHAR) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS entry_type,
        points,
        0 AS amount,
-       NULL AS payment_mode,
-       NULL AS bank_name,
-       source_id AS reference_no,
-       notes,
+       CONVERT(CAST(NULL AS CHAR) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS payment_mode,
+       CONVERT(CAST(NULL AS CHAR) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS bank_name,
+       CONVERT(source_id USING utf8mb4) COLLATE utf8mb4_unicode_ci AS reference_no,
+       CONVERT(notes USING utf8mb4) COLLATE utf8mb4_unicode_ci AS notes,
        transaction_date,
-       created_by,
+       CONVERT(created_by USING utf8mb4) COLLATE utf8mb4_unicode_ci AS created_by,
        created_at,
        'TRANSACTION' AS record_source
      FROM reference_point_transactions
      WHERE reference_id = ?
      UNION ALL
      SELECT
-       id,
-       reference_id,
-       'REDEEM' AS entry_type,
+       CONVERT(id USING utf8mb4) COLLATE utf8mb4_unicode_ci AS id,
+       CONVERT(reference_id USING utf8mb4) COLLATE utf8mb4_unicode_ci AS reference_id,
+       CONVERT('REDEEM' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS entry_type,
        points,
        amount,
-       payment_mode,
-       bank_name,
-       reference_no,
-       notes,
-       redemption_date AS transaction_date,
-       created_by,
+       CONVERT(payment_mode USING utf8mb4) COLLATE utf8mb4_unicode_ci AS payment_mode,
+       CONVERT(bank_name USING utf8mb4) COLLATE utf8mb4_unicode_ci AS bank_name,
+       CONVERT(reference_no USING utf8mb4) COLLATE utf8mb4_unicode_ci AS reference_no,
+       CONVERT(notes USING utf8mb4) COLLATE utf8mb4_unicode_ci AS notes,
+       COALESCE(redemption_date, DATE(created_at)) AS transaction_date,
+       CONVERT(created_by USING utf8mb4) COLLATE utf8mb4_unicode_ci AS created_by,
        created_at,
        'REDEMPTION' AS record_source
      FROM reference_redemptions
