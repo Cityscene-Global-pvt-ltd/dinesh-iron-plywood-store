@@ -2,7 +2,7 @@ import db from "../config/db.js";
 
 export const fetchAllCustomers = async () => {
   const [rows] = await db.query(`
-    SELECT id, name, email, mobile, address, gstNumber, opening_balance, needs_review, created_at 
+    SELECT id, name, email, mobile, address, gstNumber, opening_balance, default_reference_id, needs_review, created_at 
     FROM customers 
     ORDER BY created_at DESC
   `);
@@ -36,9 +36,18 @@ export const searchCustomersByPartialNameDB = async (name) => {
 export const insertCustomer = async (data) => {
   await db.query(
     `INSERT INTO customers (
-      id, name, email, mobile, address, gstNumber, opening_balance, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())`,
-    [data.id, data.name, data.email, data.mobile, data.address, data.gstNumber, data.opening_balance],
+      id, name, email, mobile, address, gstNumber, opening_balance, default_reference_id, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+    [
+      data.id,
+      data.name,
+      data.email,
+      data.mobile,
+      data.address,
+      data.gstNumber,
+      data.opening_balance,
+      data.default_reference_id || null,
+    ],
   );
 };
 

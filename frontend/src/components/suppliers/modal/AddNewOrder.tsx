@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
+import { useDropdownKeyboard } from "@/hooks/useDropdownKeyboard";
 import { CustomDialog } from "@/components/ui/CustomDialog";
 import { Button } from "@/components/ui/button";
 import { MdDelete } from "react-icons/md";
@@ -127,6 +128,7 @@ export const AddNewOrder = ({
     width: number;
   } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const itemInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const [addProduct, { isLoading: isQuickAdding }] = useAddProductMutation();
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [quickAddInitialName, setQuickAddInitialName] = useState("");
@@ -144,6 +146,27 @@ export const AddNewOrder = ({
     });
     return Array.from(map.values());
   }, [products, quickCreatedProducts]);
+
+  const activeSuggestionItem = useMemo(
+    () =>
+      selectedItems.find(
+        (it) => it.id === activeSuggestionId && it.showSuggestions,
+      ) || null,
+    [selectedItems, activeSuggestionId],
+  );
+
+  const matchingSuggestionProducts = useMemo(() => {
+    if (!activeSuggestionItem) return [];
+    const searchTerm = (activeSuggestionItem.name || "").toLowerCase();
+    return allAvailableProducts.filter(
+      (p) =>
+        (p.name || "").toLowerCase().includes(searchTerm) ||
+        (p.model || "").toLowerCase().includes(searchTerm) ||
+        (p.code || "").toLowerCase().includes(searchTerm) ||
+        (p.company || "").toLowerCase().includes(searchTerm) ||
+        (p.trade || p.type || "").toLowerCase().includes(searchTerm),
+    );
+  }, [activeSuggestionItem, allAvailableProducts]);
 
   const updateDropdownPosition = (inputEl: HTMLElement | null) => {
     if (!inputEl || !containerRef.current) return;
@@ -346,11 +369,12 @@ export const AddNewOrder = ({
   };
 
   const handleAddRow = () => {
+    const newRowId = Date.now().toString() + Math.random().toString();
     setSelectedItems([
       ...selectedItems,
       getCalculatedItem(
         {
-          id: Date.now().toString() + Math.random().toString(),
+          id: newRowId,
           name: "",
           hsn: "",
           qty: 1,
@@ -372,6 +396,9 @@ export const AddNewOrder = ({
         formData.gstType,
       ),
     ]);
+    setTimeout(() => {
+      itemInputRefs.current[newRowId]?.focus();
+    }, 50);
   };
 
   const openQuickCreateModal = useCallback(
@@ -397,6 +424,47 @@ export const AddNewOrder = ({
     },
     [isReadOnly, activeSuggestionId, selectedItems],
   );
+
+  const handleSelectSuggestionProduct = useCallback(
+    (rowId: string, p: any) => {
+      updateItem(rowId, {
+        name: p.name,
+        productId: p.id,
+        hsn: p.hsn,
+        basePrice: p.buyingPrice || 0,
+        conversionRate: p.conversionRate || 1,
+        unit: p.unit || "unit",
+        size: p.size || "",
+        showSuggestions: false,
+      });
+      setActiveSuggestionId(null);
+      setDropdownPos(null);
+    },
+    [formData.gstType],
+  );
+
+  const poItemKeyboard = useDropdownKeyboard<any>({
+    items: matchingSuggestionProducts,
+    isOpen: Boolean(activeSuggestionItem && dropdownPos),
+    onSelect: (p) => {
+      if (activeSuggestionItem) {
+        handleSelectSuggestionProduct(activeSuggestionItem.id, p);
+      }
+    },
+    onClose: () => {
+      if (activeSuggestionItem) {
+        updateItem(activeSuggestionItem.id, { showSuggestions: false });
+      }
+      setActiveSuggestionId(null);
+      setDropdownPos(null);
+    },
+    onAltC: () => {
+      openQuickCreateModal(
+        activeSuggestionItem?.id,
+        activeSuggestionItem?.name,
+      );
+    },
+  });
 
   useEffect(() => {
     if (!isOpen || isReadOnly || isQuickAddOpen) return;
@@ -970,29 +1038,6 @@ export const AddNewOrder = ({
           <Text fontWeight="bold" fontSize="lg">
             PO Items
           </Text>
-          {!isReadOnly && (
-            <HStack gap={2}>
-              <Text fontSize="xs" color="gray.500">
-                Not found? Press <b>Alt+C</b>
-              </Text>
-              <Button
-                colorPalette="brand"
-                variant="outline"
-                size="sm"
-                onClick={() => openQuickCreateModal()}
-              >
-                + New Item (Alt+C)
-              </Button>
-              <IconButton
-                colorPalette="blue"
-                size="sm"
-                onClick={handleAddRow}
-                px={6}
-              >
-                + Add Row
-              </IconButton>
-            </HStack>
-          )}
         </Flex>
 
         <CustomTable
@@ -1005,8 +1050,11 @@ export const AddNewOrder = ({
                 minW="250px"
               >
                 <Input
+                  ref={(el) => {
+                    itemInputRefs.current[item.id] = el;
+                  }}
                   size="sm"
-                  placeholder="Type item name... (Alt+C to create)"
+                  placeholder="Type item name..."
                   value={item.name}
                   autoComplete="off"
                   onKeyDown={(e) => {
@@ -1020,6 +1068,13 @@ export const AddNewOrder = ({
                       e.preventDefault();
                       e.stopPropagation();
                       openQuickCreateModal(item.id, item.name);
+                      return;
+                    }
+                    if (
+                      activeSuggestionItem?.id === item.id &&
+                      ["ArrowDown", "ArrowUp", "Enter", "Escape"].includes(e.key)
+                    ) {
+                      poItemKeyboard.handleKeyDown(e);
                     }
                   }}
                   onChange={(e) => {
@@ -1272,6 +1327,42 @@ export const AddNewOrder = ({
           )}
         />
 
+        {!isReadOnly && (
+          <Flex
+            justify="space-between"
+            align="center"
+            p={3}
+            bg="gray.50"
+            borderRadius="lg"
+            borderWidth="1px"
+            borderColor="gray.200"
+            wrap="wrap"
+            gap={2}
+          >
+            <Text fontSize="xs" color="gray.500">
+              Type item name in any row or add a row below.
+            </Text>
+            <HStack gap={2}>
+              <Button
+                colorPalette="brand"
+                variant="outline"
+                size="sm"
+                onClick={() => openQuickCreateModal()}
+              >
+                + New Item
+              </Button>
+              <Button
+                colorPalette="blue"
+                size="sm"
+                onClick={handleAddRow}
+                px={5}
+              >
+                + Add Row
+              </Button>
+            </HStack>
+          </Flex>
+        )}
+
         <Flex justify="flex-end">
           <Box
             w="300px"
@@ -1301,22 +1392,7 @@ export const AddNewOrder = ({
           </Box>
         </Flex>
 
-        {(() => {
-          const activeItem = selectedItems.find(
-            (it) => it.id === activeSuggestionId && it.showSuggestions,
-          );
-          if (!activeItem || !dropdownPos) return null;
-          const searchTerm = (activeItem.name || "").toLowerCase();
-          const matchingProducts = allAvailableProducts.filter(
-            (p) =>
-              (p.name || "").toLowerCase().includes(searchTerm) ||
-              (p.model || "").toLowerCase().includes(searchTerm) ||
-              (p.code || "").toLowerCase().includes(searchTerm) ||
-              (p.company || "").toLowerCase().includes(searchTerm) ||
-              (p.trade || p.type || "").toLowerCase().includes(searchTerm),
-          );
-
-          return (
+        {activeSuggestionItem && dropdownPos && (
             <Box
               position="absolute"
               top={`${dropdownPos.top}px`}
@@ -1331,10 +1407,10 @@ export const AddNewOrder = ({
               border="1px solid"
               borderColor="gray.300"
             >
-              {matchingProducts.length === 0 ? (
+              {matchingSuggestionProducts.length === 0 ? (
                 <Box p={3} textAlign="center">
                   <Text fontSize="xs" color="gray.500" mb={2}>
-                    No item found matching &quot;{activeItem.name}&quot;.
+                    No item found matching &quot;{activeSuggestionItem.name}&quot;.
                   </Text>
                   <Button
                     size="xs"
@@ -1342,36 +1418,30 @@ export const AddNewOrder = ({
                     variant="subtle"
                     onMouseDown={(e) => {
                       e.preventDefault();
-                      openQuickCreateModal(activeItem.id, activeItem.name);
+                      openQuickCreateModal(activeSuggestionItem.id, activeSuggestionItem.name);
                     }}
                   >
-                    + Create &quot;{activeItem.name.trim() || "New Item"}&quot; (Alt+C)
+                    + Create &quot;{activeSuggestionItem.name.trim() || "New Item"}&quot;
                   </Button>
                 </Box>
               ) : (
                 <>
-                  {matchingProducts.map((p) => (
+                  {matchingSuggestionProducts.map((p, idx) => {
+                    const isHighlighted = idx === poItemKeyboard.highlightedIndex;
+                    return (
                     <Box
                       key={p.id}
+                      ref={poItemKeyboard.setItemRef(idx)}
                       p={2}
                       cursor="pointer"
                       borderBottom="1px solid"
                       borderColor="gray.100"
+                      bg={isHighlighted ? "blue.50" : undefined}
                       _hover={{ bg: "blue.50" }}
+                      onMouseEnter={() => poItemKeyboard.setHighlightedIndex(idx)}
                       onMouseDown={(e) => {
                         e.preventDefault();
-                        updateItem(activeItem.id, {
-                          name: p.name,
-                          productId: p.id,
-                          hsn: p.hsn,
-                          basePrice: p.buyingPrice || 0,
-                          conversionRate: p.conversionRate || 1,
-                          unit: p.unit || "unit",
-                          size: p.size || "",
-                          showSuggestions: false,
-                        });
-                        setActiveSuggestionId(null);
-                        setDropdownPos(null);
+                        handleSelectSuggestionProduct(activeSuggestionItem.id, p);
                       }}
                     >
                       <Flex justify="space-between" gap={2}>
@@ -1393,7 +1463,8 @@ export const AddNewOrder = ({
                         </Text>
                       </Flex>
                     </Box>
-                  ))}
+                    );
+                  })}
                   <Box
                     p={2}
                     borderTopWidth="1px"
@@ -1408,17 +1479,16 @@ export const AddNewOrder = ({
                       w="full"
                       onMouseDown={(e) => {
                         e.preventDefault();
-                        openQuickCreateModal(activeItem.id, activeItem.name);
+                        openQuickCreateModal(activeSuggestionItem.id, activeSuggestionItem.name);
                       }}
                     >
-                      + Create new item in inventory (Alt+C)
+                      + Create new item in inventory
                     </Button>
                   </Box>
                 </>
               )}
             </Box>
-          );
-        })()}
+        )}
       </Stack>
 
       <InventoryModal

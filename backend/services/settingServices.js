@@ -1,3 +1,4 @@
+import bcrypt from "bcrypt";
 import * as repo from "../repositories/settingRepo.js";
 import { processNewNotification } from "../services/notificationServices.js";
 import { toCamelCase } from "../utils/formatter.js";
@@ -166,4 +167,49 @@ export const modifySetting = async (group, key, value, user) => {
   }
 
   return affectedRows;
+};
+
+export const cleanupSystemData = async ({ password, confirmation }, user) => {
+  if (user?.role !== "SUPER_ADMIN") {
+    throw new Error("UNAUTHORIZED_CLEANUP");
+  }
+  if (String(confirmation || "").trim().toUpperCase() !== "CLEANUP") {
+    throw new Error("INVALID_CONFIRMATION");
+  }
+  if (!password || !String(password).trim()) {
+    throw new Error("PASSWORD_REQUIRED");
+  }
+
+  const authUser = await repo.getEmployeeAuthByIdDB(user.id);
+  if (!authUser || authUser.role !== "SUPER_ADMIN") {
+    throw new Error("UNAUTHORIZED_CLEANUP");
+  }
+
+  const isMatch = await bcrypt.compare(
+    String(password).trim(),
+    authUser.password,
+  );
+  if (!isMatch) {
+    throw new Error("INVALID_PASSWORD");
+  }
+
+  const result = await repo.cleanupBusinessDataTx();
+
+  emitGlobalUpdate([
+    "Inventory",
+    "Sales",
+    "Supplier",
+    "Customers",
+    "Employees",
+    "References",
+    "Expenses",
+    "Accounting",
+    "Notifications",
+    "Leaves",
+    "Advances",
+    "Salary",
+    "Settings",
+  ]);
+
+  return result;
 };

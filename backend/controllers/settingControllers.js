@@ -156,3 +156,35 @@ export const exportDatabase = async (req, res) => {
     res.status(500).json({ success: false, message: error.message });
   }
 };
+
+export const cleanupSystemData = async (req, res) => {
+  try {
+    const result = await settingService.cleanupSystemData(req.body, req.user);
+    res.status(200).json({
+      success: true,
+      message:
+        "All business data cleaned up successfully. Super Admin credentials and system configuration were preserved.",
+      ...result,
+    });
+  } catch (error) {
+    if (error.message === "UNAUTHORIZED_CLEANUP") {
+      return res.status(403).json({
+        message: "Only Super Admin can perform system data cleanup.",
+      });
+    }
+    if (error.message === "INVALID_CONFIRMATION") {
+      return res.status(400).json({
+        message: "Please type CLEANUP to confirm data deletion.",
+      });
+    }
+    if (error.message === "PASSWORD_REQUIRED" || error.message === "INVALID_PASSWORD") {
+      return res.status(401).json({
+        message: "Incorrect Super Admin password.",
+      });
+    }
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to clean up system data.",
+    });
+  }
+};

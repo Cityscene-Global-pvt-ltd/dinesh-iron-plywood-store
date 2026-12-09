@@ -414,5 +414,38 @@ export const runAutoMigrations = async () => {
     `);
   });
 
+  // 13. Customer default_reference_id tracking & backfill from latest sale with reference
+  await runSafe("customers.default_reference_id", () =>
+    ensureColumn("customers", "default_reference_id", "default_reference_id VARCHAR(36) DEFAULT NULL AFTER opening_balance"),
+  );
+  await runSafe("customers.default_reference_backfill_v1", async () => {
+    const [flagRows] = await db.query(
+      "SELECT `value` FROM settings WHERE `key` = 'customers_default_reference_backfill_v1' LIMIT 1",
+    );
+    if (flagRows.length > 0 && flagRows[0].value === "DONE") {
+      return;
+    }
+
+    await db.query(`
+      UPDATE customers c
+      SET c.default_reference_id = (
+        SELECT s.reference_id
+        FROM sales s
+        WHERE s.customer_id = c.id
+          AND s.reference_id IS NOT NULL
+          AND TRIM(s.reference_id) != ''
+        ORDER BY s.sale_date DESC, s.created_at DESC
+        LIMIT 1
+      )
+      WHERE c.default_reference_id IS NULL
+    `);
+
+    await db.query(`
+      INSERT INTO settings (\`group\`, \`key\`, \`value\`)
+      VALUES ('customers', 'customers_default_reference_backfill_v1', 'DONE')
+      ON DUPLICATE KEY UPDATE \`value\` = 'DONE'
+    `);
+  });
+
   console.log("[Migration] All schema checks completed successfully.");
 };

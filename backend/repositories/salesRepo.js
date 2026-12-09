@@ -378,6 +378,13 @@ export const createSaleTx = async (saleData, itemsData) => {
 
     await Promise.all(itemQueries);
 
+    if (saleData.customerId && saleData.referenceId) {
+      await connection.query(
+        `UPDATE customers SET default_reference_id = ?, updated_at = NOW() WHERE id = ?`,
+        [saleData.referenceId, saleData.customerId],
+      );
+    }
+
     // Update price history tables for all items
     await updatePriceHistoryTx(connection, saleData.customerId, itemsData, saleData.id, saleData.saleDate);
 

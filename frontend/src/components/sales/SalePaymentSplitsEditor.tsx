@@ -18,6 +18,7 @@ import {
   SelectTrigger,
   SelectValueText,
 } from "@/components/ui/select";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { BankAccountSelect, isBankPaymentMode } from "@/components/ui/BankAccountSelect";
 import { toast } from "@/utils/toast";
 import {
@@ -285,46 +286,32 @@ export const SalePaymentSplitsEditor = ({
                   <Text fontSize="10px" fontWeight="bold" color="purple.700" mb={1}>
                     SELECT SUPPLIER *
                   </Text>
-                  <SelectRoot
+                  <SearchableSelect
                     size="sm"
-                    collection={supplierCollection}
+                    items={supplierCollection.items}
                     value={split.supplierId ? [split.supplierId] : []}
                     disabled={disabled}
-                    onValueChange={(e) => {
-                      if (e.value[0]) {
-                        updateRow(index, { supplierId: e.value[0] });
-                      }
-                    }}
-                  >
-                    <SelectTrigger bg="white" borderColor="purple.200">
-                      <SelectValueText placeholder="Choose supplier receiving this payment..." />
-                    </SelectTrigger>
-                    <SelectContent portalled={false}>
-                      <Box p={2}>
-                        <Input
-                          placeholder="Search supplier name or mobile..."
-                          size="xs"
-                          value={supplierSearch}
-                          onChange={(e) => setSupplierSearch(e.target.value)}
-                          onKeyDown={(e) => e.stopPropagation()}
-                        />
-                      </Box>
-                      {supplierCollection.items.map((sup) => (
-                        <SelectItem key={sup.value} item={sup}>
-                          <Stack gap={0}>
-                            <Text fontSize="xs" fontWeight="medium" textTransform="capitalize">
-                              {sup.label}
-                            </Text>
-                            {sup.mobile && (
-                              <Text fontSize="2xs" color="gray.500">
-                                {sup.mobile}
-                              </Text>
-                            )}
-                          </Stack>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </SelectRoot>
+                    onSelect={(val) => updateRow(index, { supplierId: val })}
+                    searchValue={supplierSearch}
+                    onSearchChange={setSupplierSearch}
+                    triggerBg="white"
+                    triggerBorderColor="purple.200"
+                    placeholder="Choose supplier receiving this payment..."
+                    searchPlaceholder="Search supplier name or mobile..."
+                    portalled={false}
+                    renderItem={(sup) => (
+                      <Stack gap={0}>
+                        <Text fontSize="xs" fontWeight="medium" textTransform="capitalize">
+                          {sup.label}
+                        </Text>
+                        {sup.mobile && (
+                          <Text fontSize="2xs" color="gray.500">
+                            {sup.mobile}
+                          </Text>
+                        )}
+                      </Stack>
+                    )}
+                  />
                 </Box>
               )}
             </Grid>

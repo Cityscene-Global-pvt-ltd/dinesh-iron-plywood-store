@@ -98,6 +98,7 @@ export const processNewSale = async (data, creator, user) => {
       address: data.customerAddress || null,
       gstNumber: data.gstNumber || null,
       opening_balance: 0,
+      default_reference_id: data.referenceId || null,
     });
     emitGlobalUpdate(["Customers"]);
   }
@@ -221,6 +222,7 @@ export const processNewSale = async (data, creator, user) => {
     "Supplier",
     "Notifications",
     "Accounting",
+    "Customers",
   ]);
 
   const targets = [{ target_type: "ROLE", target_value: "SUPER_ADMIN" }];
@@ -344,6 +346,7 @@ export const modifySale = async (id, data, user) => {
     "Supplier",
     "Notifications",
     "Accounting",
+    "Customers",
   ]);
 
   let changes = [];

@@ -10,6 +10,7 @@ import {
   getSettings,
   updateSetting,
   exportDatabase,
+  cleanupSystemData,
 } from "../controllers/settingControllers.js";
 
 const router = express.Router();
@@ -24,5 +25,6 @@ router.post("/role-permissions", createRolePermission);
 router.get("/", getSettings);
 router.patch("/update", updateSetting);
 router.post("/export-database", exportDatabase);
+router.post("/cleanup-data", cleanupSystemData);
 
 export default router;

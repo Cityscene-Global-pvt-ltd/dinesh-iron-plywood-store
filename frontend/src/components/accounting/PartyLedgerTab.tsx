@@ -6,19 +6,11 @@ import {
   Field,
   Flex,
   HStack,
-  Input,
   Stack,
   Table,
   Text,
-  createListCollection,
 } from "@chakra-ui/react";
-import {
-  SelectContent,
-  SelectItem,
-  SelectRoot,
-  SelectTrigger,
-  SelectValueText,
-} from "@/components/ui/select";
+import { SearchableSelect, type SearchableOption } from "@/components/ui/SearchableSelect";
 import { MdOutlineDownload } from "react-icons/md";
 import {
   useGetCustomersQuery,
@@ -50,17 +42,15 @@ export const PartyLedgerTab = ({ exportFormat }: Props) => {
 
   const entityList = entityType === "CUSTOMER" ? customers : suppliers;
 
-  const partyCollection = useMemo(() => {
+  const partyItems = useMemo<SearchableOption[]>(() => {
     const q = partySearch.toLowerCase();
     const filtered = (entityList || []).filter((p: any) =>
       `${p.name || ""} ${p.mobile || ""}`.toLowerCase().includes(q),
     );
-    return createListCollection({
-      items: filtered.map((p: any) => ({
-        label: p.mobile ? `${p.name} (${p.mobile})` : p.name,
-        value: p.id,
-      })),
-    });
+    return filtered.map((p: any) => ({
+      label: p.mobile ? `${p.name} (${p.mobile})` : p.name || "",
+      value: p.id || "",
+    }));
   }, [entityList, partySearch]);
 
   const { data: ledgerData, isFetching } = useGetPartyLedgerQuery(
@@ -111,36 +101,19 @@ export const PartyLedgerTab = ({ exportFormat }: Props) => {
             <Field.Label fontSize="xs" fontWeight="bold" color="gray.600">
               Select {entityType === "CUSTOMER" ? "Customer" : "Supplier"}
             </Field.Label>
-            <SelectRoot
+            <SearchableSelect
               size="sm"
-              collection={partyCollection}
+              items={partyItems}
               value={selectedId ? [selectedId] : []}
-              onValueChange={(e) => {
-                if (e.value[0]) setSelectedId(e.value[0]);
-              }}
-            >
-              <SelectTrigger bg="white">
-                <SelectValueText
-                  placeholder={`Choose ${entityType === "CUSTOMER" ? "customer" : "supplier"}...`}
-                />
-              </SelectTrigger>
-              <SelectContent portalled={false} maxH="260px">
-                <Box p={2}>
-                  <Input
-                    size="xs"
-                    placeholder="Search name or mobile..."
-                    value={partySearch}
-                    onChange={(e) => setPartySearch(e.target.value)}
-                    onKeyDown={(e) => e.stopPropagation()}
-                  />
-                </Box>
-                {partyCollection.items.map((item: any) => (
-                  <SelectItem item={item} key={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </SelectRoot>
+              onSelect={(val) => setSelectedId(val)}
+              searchValue={partySearch}
+              onSearchChange={setPartySearch}
+              triggerBg="white"
+              placeholder={`Choose ${entityType === "CUSTOMER" ? "customer" : "supplier"}...`}
+              searchPlaceholder="Search name or mobile..."
+              portalled={false}
+              maxH="260px"
+            />
           </Field.Root>
         </Box>
 

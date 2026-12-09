@@ -21,9 +21,11 @@ import {
   SelectContent,
   SelectItem,
 } from "@/components/ui/select";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { CustomModal } from "@/components/ui/CustomModal";
 import { CustomTable } from "../ui/CustomTable";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useDropdownKeyboard } from "@/hooks/useDropdownKeyboard";
 import { SelectedProduct, SalesModalProps } from "@/types/sales";
 import { Product } from "@/types/inventory";
 import { Reference } from "@/types/references";
@@ -127,6 +129,59 @@ export const SalesModal = ({
     vehicleNo: "",
     billNo: "",
   });
+
+  const filteredCustomers = useMemo(
+    () =>
+      (allCustomers || [])
+        .filter(
+          (c: any) =>
+            c.name?.toLowerCase().includes(customerSearch.toLowerCase()) ||
+            c.mobile?.includes(customerSearch),
+        )
+        .slice(0, 10),
+    [allCustomers, customerSearch],
+  );
+
+  const isView = currentMode === "view";
+  const isEdit = currentMode === "edit";
+
+  const handleSelectCustomerOption = useCallback(
+    (c: any) => {
+      const prevCustomerId = customerData.customerId;
+      setCustomerData((prev) => ({
+        ...prev,
+        customerId: c.id || "",
+        customerName: c.name || "",
+        customerMobile: c.mobile || "",
+        customerEmail: c.email || "",
+        customerAddress: c.address || "",
+        gstNumber: c.gstNumber || "",
+      }));
+      setShowCustomerDropdown(false);
+
+      if (!isEdit && !isView) {
+        const defaultRefId = c.defaultReferenceId || "";
+        const refExists =
+          defaultRefId &&
+          ([...(references || []), ...quickCreatedRefs].some(
+            (r: any) => r.id === defaultRefId,
+          ));
+        if (refExists) {
+          setSelectedReferenceId(defaultRefId);
+        } else if (prevCustomerId && prevCustomerId !== c.id) {
+          setSelectedReferenceId("");
+        }
+      }
+    },
+    [customerData.customerId, isEdit, isView, references, quickCreatedRefs],
+  );
+
+  const customerKeyboard = useDropdownKeyboard<any>({
+    items: filteredCustomers,
+    isOpen: showCustomerDropdown && !isView,
+    onSelect: handleSelectCustomerOption,
+    onClose: () => setShowCustomerDropdown(false),
+  });
   const [paymentData, setPaymentData] = useState({
     discount: 0,
     amountPaid: 0,
@@ -147,9 +202,6 @@ export const SalesModal = ({
   const draftSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const DRAFT_KEY = "salesModalDraft";
-
-  const isView = currentMode === "view";
-  const isEdit = currentMode === "edit";
 
   useEffect(() => {
     setCurrentMode(initialMode);
@@ -1206,58 +1258,54 @@ export const SalesModal = ({
                         setShowCustomerDropdown(true);
                       }
                     }}
+                    onKeyDown={(e) => {
+                      if (!isView) {
+                        customerKeyboard.handleKeyDown(e);
+                      }
+                    }}
                     onBlur={() => {
                       setTimeout(() => setShowCustomerDropdown(false), 200);
                     }}
                     readOnly={isView}
                   />
-                  {showCustomerDropdown && !isView && (() => {
-                    const filtered = allCustomers.filter((c: any) =>
-                      c.name?.toLowerCase().includes(customerSearch.toLowerCase()) ||
-                      c.mobile?.includes(customerSearch)
-                    );
-                    if (filtered.length === 0) return null;
-                    return (
-                      <Box
-                        position="absolute"
-                        top="100%"
-                        left={0}
-                        right={0}
-                        bg="white"
-                        border="1px solid"
-                        borderColor="gray.200"
-                        borderRadius="md"
-                        maxH="200px"
-                        overflowY="auto"
-                        zIndex={10}
-                        shadow="lg"
-                      >
-                        {filtered.slice(0, 10).map((c: any) => (
+                  {showCustomerDropdown && !isView && filteredCustomers.length > 0 && (
+                    <Box
+                      position="absolute"
+                      top="100%"
+                      left={0}
+                      right={0}
+                      bg="white"
+                      border="1px solid"
+                      borderColor="gray.200"
+                      borderRadius="md"
+                      maxH="200px"
+                      overflowY="auto"
+                      zIndex={10}
+                      shadow="lg"
+                    >
+                      {filteredCustomers.map((c: any, idx: number) => {
+                        const isHighlighted = idx === customerKeyboard.highlightedIndex;
+                        return (
                           <Box
                             key={c.id}
+                            ref={customerKeyboard.setItemRef(idx)}
                             p={2}
                             cursor="pointer"
+                            bg={isHighlighted ? "brand.50" : undefined}
                             _hover={{ bg: "brand.50" }}
-                            onMouseDown={() => {
-                              setCustomerData({
-                                ...customerData,
-                                customerId: c.id || "",
-                                customerName: c.name || "",
-                                customerMobile: c.mobile || "",
-                                customerEmail: c.email || "",
-                                customerAddress: c.address || "",
-                                gstNumber: c.gstNumber || "",
-                              });
-                              setShowCustomerDropdown(false);
+                            onMouseEnter={() => customerKeyboard.setHighlightedIndex(idx)}
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              handleSelectCustomerOption(c);
                             }}
                           >
-                            <Text fontSize="sm" fontWeight="medium">{c.name}</Text>
+                            <Text fontSize="sm" fontWeight={isHighlighted ? "bold" : "medium"}>{c.name}</Text>
                             {c.mobile && <Text fontSize="xs" color="gray.500">{c.mobile}</Text>}
                           </Box>
-                        ))}
-                      </Box>
-                    );
-                  })()}
+                        );
+                      })}
+                    </Box>
+                  )}
                 </Box>
                 {customerData.customerId && !isView && (
                   <Badge colorPalette="green" size="sm" mt={1}>✓ Linked to existing customer</Badge>
@@ -1531,115 +1579,43 @@ export const SalesModal = ({
                   <Flex justify="space-between" align="center" w="full" mb={1}>
                     <Field.Label mb={0}>Select Reference</Field.Label>
                     {!isView && !isEdit && (
-                      <HStack gap={2}>
-                        <Text fontSize="xs" color="gray.500">
-                          Press <b>Alt+C</b>
-                        </Text>
-                        <Button
-                          size="2xs"
-                          variant="outline"
-                          colorPalette="brand"
-                          onClick={openQuickRefModal}
-                        >
-                          + New Ref (Alt+C)
-                        </Button>
-                      </HStack>
+                      <Button
+                        size="2xs"
+                        variant="outline"
+                        colorPalette="brand"
+                        onClick={openQuickRefModal}
+                      >
+                        + New Reference
+                      </Button>
                     )}
                   </Flex>
-                  <SelectRoot
-                    collection={referenceCollection}
+                  <SearchableSelect
+                    items={referenceCollection.items}
                     value={selectedReferenceId ? [selectedReferenceId] : []}
                     open={refSelectOpen}
-                    onOpenChange={(e) => setRefSelectOpen(e.open)}
-                    onValueChange={(e) =>
-                      e.value[0] && setSelectedReferenceId(e.value[0])
-                    }
+                    onOpenChange={setRefSelectOpen}
+                    onSelect={(val) => setSelectedReferenceId(val)}
+                    searchValue={refSearch}
+                    onSearchChange={setRefSearch}
+                    placeholder="Search reference..."
+                    searchPlaceholder="Type name, mobile or ID..."
+                    emptyText={`No reference found matching "${refSearch}".`}
+                    createLabel={!isView && !isEdit ? `+ Create "${refSearch.trim() || "New Reference"}"` : undefined}
+                    footerActionLabel={!isView && !isEdit ? "+ Create new reference" : undefined}
+                    onCreateClick={!isView && !isEdit ? openQuickRefModal : undefined}
                     disabled={isView || isEdit}
-                  >
-                    <SelectTrigger>
-                      <SelectValueText placeholder="Search reference..." />
-                    </SelectTrigger>
-                    <SelectContent portalled={false}>
-                      <Box p={2}>
-                        <Input
-                          placeholder="Type name, mobile or ID... (Alt+C to create)"
-                          size="sm"
-                          value={refSearch}
-                          onChange={(e) => setRefSearch(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (
-                              e.altKey &&
-                              !e.ctrlKey &&
-                              !e.metaKey &&
-                              (e.code === "KeyC" || e.key.toLowerCase() === "c")
-                            ) {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              openQuickRefModal();
-                              return;
-                            }
-                            e.stopPropagation();
-                          }}
-                        />
-                      </Box>
-                      {referenceCollection.items.length === 0 ? (
-                        <Box p={3} textAlign="center">
-                          <Text fontSize="xs" color="gray.500" mb={2}>
-                            No reference found matching &quot;{refSearch}&quot;.
-                          </Text>
-                          {!isView && !isEdit && (
-                            <Button
-                              size="xs"
-                              colorPalette="brand"
-                              variant="subtle"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openQuickRefModal();
-                              }}
-                            >
-                              + Create &quot;{refSearch.trim() || "New Reference"}&quot; (Alt+C)
-                            </Button>
-                          )}
-                        </Box>
-                      ) : (
-                        <>
-                          {referenceCollection.items.map((ref) => (
-                            <SelectItem key={ref.value} item={ref}>
-                              <Stack gap={0}>
-                                <Text fontSize="sm" fontWeight="medium">
-                                  {ref.label}
-                                </Text>
-                                <Text fontSize="xs" color="gray.500">
-                                  {ref.refNo} | {ref.mobile}
-                                </Text>
-                              </Stack>
-                            </SelectItem>
-                          ))}
-                          {!isView && !isEdit && (
-                            <Box
-                              p={2}
-                              borderTopWidth="1px"
-                              borderColor="gray.100"
-                              textAlign="center"
-                            >
-                              <Button
-                                size="xs"
-                                variant="ghost"
-                                colorPalette="brand"
-                                w="full"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openQuickRefModal();
-                                }}
-                              >
-                                + Create new reference (Alt+C)
-                              </Button>
-                            </Box>
-                          )}
-                        </>
-                      )}
-                    </SelectContent>
-                  </SelectRoot>
+                    portalled={false}
+                    renderItem={(ref) => (
+                      <Stack gap={0}>
+                        <Text fontSize="sm" fontWeight="medium">
+                          {ref.label}
+                        </Text>
+                        <Text fontSize="xs" color="gray.500">
+                          {ref.refNo} | {ref.mobile}
+                        </Text>
+                      </Stack>
+                    )}
+                  />
                 </Field.Root>
               </Box>
             </Grid>
@@ -1755,131 +1731,6 @@ export const SalesModal = ({
               )}
             </Grid>
           </Box>
-        )}
-
-        {!isView && (
-          <Field.Root>
-            <Flex justify="space-between" align="center" w="full" mb={1}>
-              <Field.Label mb={0}>Add Product *</Field.Label>
-              <HStack gap={2}>
-                <Text fontSize="xs" color="gray.500">
-                  Not found? Press <b>Alt+C</b>
-                </Text>
-                <Button
-                  size="2xs"
-                  variant="outline"
-                  colorPalette="brand"
-                  onClick={openQuickCreateModal}
-                >
-                  + New Item (Alt+C)
-                </Button>
-              </HStack>
-            </Flex>
-            <SelectRoot
-              collection={productCollection}
-              open={productSelectOpen}
-              onOpenChange={(e) => setProductSelectOpen(e.open)}
-              value={selectedProductId ? [selectedProductId] : []}
-              onValueChange={(e) => {
-                const id = e.value[0];
-                if (id) {
-                  handleAddProduct(id);
-                  setSelectedProductId(null);
-                  setProductSearch("");
-                }
-              }}
-            >
-              <SelectTrigger>
-                <SelectValueText placeholder="Select product from inventory..." />
-              </SelectTrigger>
-              <SelectContent>
-                <Box p={2}>
-                  <Input
-                    placeholder="Search name or hsn... (Alt+C to create)"
-                    size="sm"
-                    value={productSearch}
-                    onChange={(e) => setProductSearch(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (
-                        e.altKey &&
-                        !e.ctrlKey &&
-                        !e.metaKey &&
-                        (e.code === "KeyC" || e.key.toLowerCase() === "c")
-                      ) {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        openQuickCreateModal();
-                        return;
-                      }
-                      e.stopPropagation();
-                    }}
-                  />
-                </Box>
-                {productCollection.items.length === 0 ? (
-                  <Box p={3} textAlign="center">
-                    <Text fontSize="xs" color="gray.500" mb={2}>
-                      No matching product found
-                    </Text>
-                    <Button
-                      size="xs"
-                      colorPalette="brand"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        openQuickCreateModal();
-                      }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openQuickCreateModal();
-                      }}
-                    >
-                      + Create &quot;{productSearch.trim() || "New Item"}&quot; (Alt+C)
-                    </Button>
-                  </Box>
-                ) : (
-                  <>
-                    {productCollection.items.map((i) => (
-                      <SelectItem key={i.value} item={i}>
-                        <Text textTransform="uppercase" whiteSpace="normal" wordBreak="break-word">
-                          {i.label}
-                          {(i as any).model ? ` [${(i as any).model}]` : ""}
-                          {i.hsn ? ` (${i.hsn})` : ""}
-                          {i.size ? ` - ${i.size}` : ""}{" "}
-                          {i.unit ? `- ${i.unit}` : ""}
-                          {(i as any).altUnit ? ` / ${(i as any).altUnit}` : ""}
-                          {i.color ? `- ${i.color}` : ""}
-                        </Text>
-                      </SelectItem>
-                    ))}
-                    <Box
-                      p={2}
-                      borderTopWidth="1px"
-                      borderColor="gray.100"
-                      bg="gray.50"
-                    >
-                      <Button
-                        size="xs"
-                        width="full"
-                        variant="ghost"
-                        colorPalette="brand"
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          openQuickCreateModal();
-                        }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openQuickCreateModal();
-                        }}
-                      >
-                        + Create new item in inventory (Alt+C)
-                      </Button>
-                    </Box>
-                  </>
-                )}
-              </SelectContent>
-            </SelectRoot>
-          </Field.Root>
         )}
 
         <Box borderWidth="1px" borderRadius="lg" overflow="hidden">
@@ -2152,6 +2003,53 @@ export const SalesModal = ({
               );
             }}
           />
+          {!isView && (
+            <Box p={4} bg="gray.50" borderTopWidth="1px" borderColor="gray.200">
+              <Field.Root>
+                <Flex justify="space-between" align="center" w="full" mb={1.5}>
+                  <Field.Label mb={0}>Add Product *</Field.Label>
+                  <Button
+                    size="2xs"
+                    variant="outline"
+                    colorPalette="brand"
+                    onClick={openQuickCreateModal}
+                  >
+                    + New Item
+                  </Button>
+                </Flex>
+                <SearchableSelect
+                  items={productCollection.items}
+                  open={productSelectOpen}
+                  onOpenChange={setProductSelectOpen}
+                  value={selectedProductId ? [selectedProductId] : []}
+                  onSelect={(id) => {
+                    handleAddProduct(id);
+                    setSelectedProductId(null);
+                  }}
+                  searchValue={productSearch}
+                  onSearchChange={setProductSearch}
+                  triggerBg="white"
+                  placeholder="Search and add product to bill..."
+                  searchPlaceholder="Search name, model, code, company or hsn..."
+                  emptyText="No matching product found"
+                  createLabel={`+ Create "${productSearch.trim() || "New Item"}"`}
+                  footerActionLabel="+ Create new item in inventory"
+                  onCreateClick={openQuickCreateModal}
+                  renderItem={(i) => (
+                    <Text textTransform="uppercase" whiteSpace="normal" wordBreak="break-word">
+                      {i.label}
+                      {(i as any).model ? ` [${(i as any).model}]` : ""}
+                      {i.hsn ? ` (${i.hsn})` : ""}
+                      {i.size ? ` - ${i.size}` : ""}{" "}
+                      {i.unit ? `- ${i.unit}` : ""}
+                      {(i as any).altUnit ? ` / ${(i as any).altUnit}` : ""}
+                      {i.color ? `- ${i.color}` : ""}
+                    </Text>
+                  )}
+                />
+              </Field.Root>
+            </Box>
+          )}
           <Box p={4} bg="brand.50" borderTopWidth="1px">
             <HStack justify="space-between">
               <Text fontSize="md" fontWeight="bold">

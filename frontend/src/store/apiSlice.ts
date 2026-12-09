@@ -178,6 +178,7 @@ export const apiSlice = createApi({
         "Notifications",
         "References",
         "Accounting",
+        "Customers",
       ],
     }),
     updateSale: builder.mutation({
@@ -192,6 +193,7 @@ export const apiSlice = createApi({
         "References",
         "Inventory",
         "Accounting",
+        "Customers",
       ],
     }),
     deleteSale: builder.mutation({
@@ -349,6 +351,28 @@ export const apiSlice = createApi({
         url: "api/settings/export-database",
         method: "POST",
       }),
+    }),
+    cleanupSystemData: builder.mutation({
+      query: (data: { password: string; confirmation: string }) => ({
+        url: "api/settings/cleanup-data",
+        method: "POST",
+        data,
+      }),
+      invalidatesTags: [
+        "Inventory",
+        "Sales",
+        "Supplier",
+        "Customers",
+        "Employees",
+        "References",
+        "Expenses",
+        "Accounting",
+        "Notifications",
+        "Leaves",
+        "Advances",
+        "Salary",
+        "Settings",
+      ],
     }),
     changePassword: builder.mutation({
       query: ({ id, ...body }) => ({
@@ -674,6 +698,7 @@ export const {
   useGetSettingsQuery,
   useUpdateSettingsMutation,
   useExportDatabaseMutation,
+  useCleanupSystemDataMutation,
   useChangePasswordMutation,
   useGetExpensesQuery,
   useAddExpenseMutation,

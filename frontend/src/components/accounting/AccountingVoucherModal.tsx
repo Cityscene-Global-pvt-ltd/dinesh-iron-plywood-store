@@ -16,6 +16,7 @@ import {
   SelectTrigger,
   SelectValueText,
 } from "@/components/ui/select";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { CustomModal } from "@/components/ui/CustomModal";
 import { useState, useMemo, useEffect } from "react";
 import { getISTDateString } from "@/utils/dateUtils";
@@ -79,6 +80,7 @@ export const AccountingVoucherModal = ({
 
   const [currentMode, setCurrentMode] = useState(initialMode);
   const [bankSearch, setBankSearch] = useState("");
+  const [entitySearch, setEntitySearch] = useState("");
   const isView = currentMode === "view";
 
   useEffect(() => {
@@ -235,15 +237,23 @@ export const AccountingVoucherModal = ({
     ]
   });
 
-  const getEntityCollection = () => {
-    if (formData.relatedEntityType === 'CUSTOMER') {
-      return createListCollection({ items: customers.map((c: any) => ({ label: c.name, value: c.id })) as any[] });
-    }
-    if (formData.relatedEntityType === 'SUPPLIER') {
-      return createListCollection({ items: suppliers.map((s: any) => ({ label: s.name, value: s.id })) as any[] });
-    }
-    return createListCollection({ items: [] as any[] });
-  };
+  const entityItems = useMemo(() => {
+    const q = entitySearch.toLowerCase();
+    const list =
+      formData.relatedEntityType === "CUSTOMER"
+        ? customers
+        : formData.relatedEntityType === "SUPPLIER"
+          ? suppliers
+          : [];
+    return (list || [])
+      .filter((item: any) =>
+        `${item.name || ""} ${item.mobile || ""}`.toLowerCase().includes(q),
+      )
+      .map((item: any) => ({
+        label: item.mobile ? `${item.name} (${item.mobile})` : item.name,
+        value: item.id,
+      }));
+  }, [formData.relatedEntityType, customers, suppliers, entitySearch]);
 
   return (
     <CustomModal
@@ -371,37 +381,18 @@ export const AccountingVoucherModal = ({
               <Field.Label fontSize="xs" fontWeight="bold">
                 Select Bank Account *
               </Field.Label>
-              <SelectRoot
+              <SearchableSelect
                 size="sm"
-                collection={bankCollection}
+                items={bankCollection.items}
                 value={formData.bankName ? [formData.bankName] : []}
-                onValueChange={(e) => {
-                  if (e.value[0]) {
-                    setFormData({ ...formData, bankName: e.value[0] });
-                  }
-                }}
+                onSelect={(val) => setFormData({ ...formData, bankName: val })}
+                searchValue={bankSearch}
+                onSearchChange={setBankSearch}
+                placeholder="Choose Bank Account"
+                searchPlaceholder="Search bank..."
                 disabled={isView}
-              >
-                <SelectTrigger>
-                  <SelectValueText placeholder="Choose Bank Account" />
-                </SelectTrigger>
-                <SelectContent portalled={false}>
-                  <Box p={2}>
-                    <Input
-                      placeholder="Search bank..."
-                      size="xs"
-                      value={bankSearch}
-                      onChange={(e) => setBankSearch(e.target.value)}
-                      onKeyDown={(e) => e.stopPropagation()}
-                    />
-                  </Box>
-                  {bankCollection.items.map((bank: any) => (
-                    <SelectItem item={bank} key={bank.value}>
-                      {bank.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </SelectRoot>
+                portalled={false}
+              />
             </Field.Root>
           )}
 
@@ -455,26 +446,19 @@ export const AccountingVoucherModal = ({
               <Field.Label fontSize="xs" fontWeight="bold">
                 Select {formData.relatedEntityType === "CUSTOMER" ? "Customer" : "Supplier"}
               </Field.Label>
-              <SelectRoot
+              <SearchableSelect
                 size="sm"
-                collection={getEntityCollection()}
+                items={entityItems}
                 value={formData.relatedEntityId ? [formData.relatedEntityId] : []}
-                onValueChange={(e) => {
-                  setFormData({ ...formData, relatedEntityId: e.value[0] });
-                }}
-                disabled={isView || getEntityCollection().items.length === 0}
-              >
-                <SelectTrigger>
-                  <SelectValueText placeholder="Select Entity" />
-                </SelectTrigger>
-                <SelectContent portalled={false} maxH="200px">
-                  {getEntityCollection().items.map((e: any) => (
-                    <SelectItem item={e} key={e.value}>
-                      {e.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </SelectRoot>
+                onSelect={(val) => setFormData({ ...formData, relatedEntityId: val })}
+                searchValue={entitySearch}
+                onSearchChange={setEntitySearch}
+                placeholder="Select Entity"
+                searchPlaceholder={`Search ${formData.relatedEntityType === "CUSTOMER" ? "customer" : "supplier"}...`}
+                disabled={isView || entityItems.length === 0}
+                portalled={false}
+                maxH="200px"
+              />
             </Field.Root>
           )}
         </Grid>

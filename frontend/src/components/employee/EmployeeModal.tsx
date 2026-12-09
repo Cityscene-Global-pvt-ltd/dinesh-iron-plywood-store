@@ -6,15 +6,8 @@ import {
   IconButton,
   InputGroup,
   createListCollection,
-  Box,
 } from "@chakra-ui/react";
-import {
-  SelectRoot,
-  SelectTrigger,
-  SelectValueText,
-  SelectContent,
-  SelectItem,
-} from "@/components/ui/select";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { CustomModal } from "@/components/ui/CustomModal";
 import { useState, useEffect, useMemo } from "react";
 import { EmployeeModalProps, Employee } from "@/types/employee";
@@ -204,40 +197,18 @@ export const EmployeeModal = ({
 
           <Field.Root>
             <Field.Label>Select Role *</Field.Label>
-            <SelectRoot
-              key={rolesCollection.items.length + (formData.role || "none")}
-              collection={rolesCollection}
+            <SearchableSelect
+              items={rolesCollection.items}
               value={formData.role ? [formData.role] : []}
-              onValueChange={(details) => {
-                const selected = details.value[0];
-                if (selected) handleRoleChange(selected);
-              }}
+              onSelect={(selected) => handleRoleChange(selected)}
+              searchValue={roleSearch}
+              onSearchChange={setRoleSearch}
+              placeholder={
+                isRolesLoading ? "Loading roles..." : "Select assigned role"
+              }
+              searchPlaceholder="Search roles..."
               disabled={isViewMode || isRolesLoading}
-            >
-              <SelectTrigger>
-                <SelectValueText
-                  placeholder={
-                    isRolesLoading ? "Loading roles..." : "Select assigned role"
-                  }
-                />
-              </SelectTrigger>
-              <SelectContent>
-                <Box p={2}>
-                  <Input
-                    placeholder="Search roles..."
-                    size="sm"
-                    value={roleSearch}
-                    onChange={(e) => setRoleSearch(e.target.value)}
-                    onKeyDown={(e) => e.stopPropagation()}
-                  />
-                </Box>
-                {rolesCollection.items.map((role) => (
-                  <SelectItem key={role.value} item={role}>
-                    {role.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </SelectRoot>
+            />
           </Field.Root>
 
           {!isViewMode && (

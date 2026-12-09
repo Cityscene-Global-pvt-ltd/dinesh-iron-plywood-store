@@ -18,6 +18,7 @@ import { ChangePassword } from "@/components/settings/ChangePassword";
 import RolePermissionsSetting from "@/components/settings/RolePermissionsSetting";
 import { ExportSettings } from "@/components/settings/ExportSettings";
 import { DatabaseBackup } from "@/components/settings/DatabaseBackup";
+import { SystemDataCleanup } from "@/components/settings/SystemDataCleanup";
 import {
   MdPerson,
   MdBusiness,
@@ -210,6 +211,7 @@ const Settings = () => {
                     onSave={handleUpdate}
                   />
                   {isSuperAdmin && <DatabaseBackup />}
+                  {isSuperAdmin && <SystemDataCleanup />}
                   <ReferralSettings
                     initialPercent={allSettings?.referral_percent || "0"}
                     onSave={handleUpdate}

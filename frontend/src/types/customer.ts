@@ -9,6 +9,7 @@ export interface Customer {
   gstNumber: string;
   needsReview?: boolean;
   openingBalance?: number;
+  defaultReferenceId?: string | null;
 }
 export interface CustomerModalProps {
   isOpen: boolean;

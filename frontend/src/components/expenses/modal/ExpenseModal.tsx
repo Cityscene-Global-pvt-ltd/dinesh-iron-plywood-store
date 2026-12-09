@@ -17,6 +17,7 @@ import {
   SelectContent,
   SelectItem,
 } from "@/components/ui/select";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { CustomModal } from "@/components/ui/CustomModal";
 import { useState, useMemo, useEffect } from "react";
 import { Button } from "../../ui/button";
@@ -93,8 +94,8 @@ export const ExpenseModal = ({
 
     return createListCollection({
       items: filtered.map((emp) => ({
-        label: emp.name,
-        value: emp.id,
+        label: emp.name || "",
+        value: emp.id || "",
       })),
     });
   }, [employees, empSearch]);
@@ -203,35 +204,17 @@ export const ExpenseModal = ({
         {!formData.employeeId ? (
           <Field.Root disabled={isView}>
             <Field.Label fontWeight="bold">Select Employee *</Field.Label>
-            <SelectRoot
-              collection={employeeCollection}
-              value={[formData.employeeId]}
-              onValueChange={(e) =>
-                e.value[0] &&
-                setFormData({ ...formData, employeeId: e.value[0] })
-              }
+            <SearchableSelect
+              items={employeeCollection.items}
+              value={formData.employeeId ? [formData.employeeId] : []}
+              onSelect={(val) => setFormData({ ...formData, employeeId: val })}
+              searchValue={empSearch}
+              onSearchChange={setEmpSearch}
+              placeholder="Search employee..."
+              searchPlaceholder="Type name..."
               disabled={isView}
-            >
-              <SelectTrigger>
-                <SelectValueText placeholder="Search employee..." />
-              </SelectTrigger>
-              <SelectContent portalled={false}>
-                <Box p={2}>
-                  <Input
-                    placeholder="Type name..."
-                    size="sm"
-                    value={empSearch}
-                    onChange={(e) => setEmpSearch(e.target.value)}
-                    onKeyDown={(e) => e.stopPropagation()}
-                  />
-                </Box>
-                {employeeCollection.items.map((emp) => (
-                  <SelectItem key={emp.value} item={emp}>
-                    {emp.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </SelectRoot>
+              portalled={false}
+            />
           </Field.Root>
         ) : (
           <Box

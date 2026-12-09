@@ -85,3 +85,87 @@ export const getSettingValueByKeyDB = async (key) => {
 
   return value;
 };
+
+export const getEmployeeAuthByIdDB = async (userId) => {
+  const [rows] = await db.query(
+    "SELECT id, role, password FROM employees WHERE id = ? LIMIT 1",
+    [userId],
+  );
+  return rows[0] || null;
+};
+
+const CLEANUP_TARGET_TABLES = [
+  "notification_reads",
+  "notification_targets",
+  "notifications",
+  "return_items",
+  "returns",
+  "sales_payments",
+  "sale_items",
+  "sales",
+  "payment_entries",
+  "supplier_payments",
+  "supplier_bill_items",
+  "supplier_bills",
+  "supplier_order_items",
+  "supplier_orders",
+  "suppliers",
+  "customer_item_prices",
+  "product_last_prices",
+  "customers",
+  "reference_point_transactions",
+  "reference_redemptions",
+  "references",
+  "accounting_vouchers",
+  "salary_records",
+  "salary_advances",
+  "leaves",
+  "expenses",
+  "inventory",
+  "internal_payments",
+  "internal_ledgers",
+];
+
+export const cleanupBusinessDataTx = async () => {
+  const connection = await db.getConnection();
+  try {
+    const [existingRows] = await connection.query(
+      "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE()",
+    );
+    const existingSet = new Set(existingRows.map((r) => r.TABLE_NAME));
+
+    await connection.query("SET FOREIGN_KEY_CHECKS = 0");
+    await connection.beginTransaction();
+
+    const clearedTables = [];
+    for (const table of CLEANUP_TARGET_TABLES) {
+      if (existingSet.has(table)) {
+        await connection.query(`DELETE FROM \`${table}\``);
+        clearedTables.push(table);
+      }
+    }
+
+    if (existingSet.has("employees")) {
+      await connection.query(
+        "DELETE FROM employees WHERE role != 'SUPER_ADMIN'",
+      );
+      clearedTables.push("employees (non-super-admin)");
+    }
+
+    await connection.query(
+      `INSERT INTO settings (\`group\`, \`key\`, \`value\`) VALUES
+        ('accounting', 'cash_opening_balance', '0'),
+        ('accounting', 'bank_opening_balances', '{}')
+       ON DUPLICATE KEY UPDATE \`value\` = VALUES(\`value\`)`,
+    );
+
+    await connection.commit();
+    return { clearedTables };
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    await connection.query("SET FOREIGN_KEY_CHECKS = 1").catch(() => {});
+    connection.release();
+  }
+};
