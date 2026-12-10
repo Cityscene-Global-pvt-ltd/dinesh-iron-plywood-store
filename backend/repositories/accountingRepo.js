@@ -143,68 +143,80 @@ export const approveContraPairInDB = async (contraPairId, status, userId) => {
 };
 
 export const fetchDirectSettlementsDB = async () => {
-  const [rows] = await db.query(`
-    SELECT
-      CONCAT('direct-sp-', sp.id) AS id,
-      DATE(COALESCE(sp.payment_date, s.sale_date)) AS voucher_date,
-      'DIRECT_SETTLEMENT' AS voucher_type,
-      'DIRECT' AS transaction_side,
-      sp.amount AS amount,
-      UPPER(COALESCE(sp.payment_mode, 'BANK_TRANSFER')) AS payment_mode,
-      'DIRECT_TO_SUPPLIER' AS bank_name,
-      sp.reference_number AS reference_no,
-      CONCAT('Direct: ', COALESCE(s.customer_name, 'Customer'), ' -> ', COALESCE(sup.name, 'Supplier')) AS particulars,
-      CONCAT('Invoice ', s.invoice_number, ' settled directly with ', COALESCE(sup.name, 'Supplier')) AS narration,
-      'APPROVED' AS status,
-      'DIRECT_SALE_PAYMENT' AS source_module,
-      CAST(sp.id AS CHAR) AS source_id,
-      s.id AS sale_id,
-      s.invoice_number AS invoice_number,
-      s.customer_id AS customer_id,
-      s.customer_name AS customer_name,
-      sp.supplier_id AS supplier_id,
-      sup.name AS supplier_name,
-      sp.payment_date AS created_at
-    FROM sales_payments sp
-    JOIN sales s ON sp.sale_id = s.id
-    LEFT JOIN suppliers sup ON sp.supplier_id = sup.id
-    WHERE sp.recipient_type = 'SUPPLIER'
-      AND sp.supplier_id IS NOT NULL
-      AND sp.amount > 0
-      AND (sp.cheque_status IS NULL OR sp.cheque_status != 'BOUNCED')
-    UNION ALL
-    SELECT
-      CONCAT('direct-sale-', s.id) AS id,
-      DATE(s.sale_date) AS voucher_date,
-      'DIRECT_SETTLEMENT' AS voucher_type,
-      'DIRECT' AS transaction_side,
-      s.amount_paid AS amount,
-      UPPER('BANK_TRANSFER') AS payment_mode,
-      'DIRECT_TO_SUPPLIER' AS bank_name,
-      NULL AS reference_no,
-      CONCAT('Direct: ', COALESCE(s.customer_name, 'Customer'), ' -> ', COALESCE(sup.name, 'Supplier')) AS particulars,
-      CONCAT('Invoice ', s.invoice_number, ' settled directly with ', COALESCE(sup.name, 'Supplier')) AS narration,
-      'APPROVED' AS status,
-      'DIRECT_SALE' AS source_module,
-      s.id AS source_id,
-      s.id AS sale_id,
-      s.invoice_number AS invoice_number,
-      s.customer_id AS customer_id,
-      s.customer_name AS customer_name,
-      s.supplier_id AS supplier_id,
-      sup.name AS supplier_name,
-      s.created_at AS created_at
-    FROM sales s
-    LEFT JOIN suppliers sup ON s.supplier_id = sup.id
-    WHERE s.supplier_id IS NOT NULL
-      AND s.amount_paid > 0
-      AND NOT EXISTS (
-        SELECT 1 FROM sales_payments sp2
-        WHERE sp2.sale_id = s.id AND sp2.recipient_type = 'SUPPLIER'
-      )
-    ORDER BY voucher_date DESC, created_at DESC
-  `);
-  return rows;
+  const [[spRows], [legacyRows]] = await Promise.all([
+    db.query(`
+      SELECT
+        CONCAT('direct-sp-', sp.id) AS id,
+        DATE(COALESCE(sp.payment_date, s.sale_date)) AS voucher_date,
+        'DIRECT_SETTLEMENT' AS voucher_type,
+        'DIRECT' AS transaction_side,
+        sp.amount AS amount,
+        UPPER(COALESCE(sp.payment_mode, 'BANK_TRANSFER')) AS payment_mode,
+        'DIRECT_TO_SUPPLIER' AS bank_name,
+        sp.reference_number AS reference_no,
+        CONCAT('Direct: ', COALESCE(s.customer_name, 'Customer'), ' -> ', COALESCE(sup.name, 'Supplier')) AS particulars,
+        CONCAT('Invoice ', s.invoice_number, ' settled directly with ', COALESCE(sup.name, 'Supplier')) AS narration,
+        'APPROVED' AS status,
+        'DIRECT_SALE_PAYMENT' AS source_module,
+        CAST(sp.id AS CHAR) AS source_id,
+        s.id AS sale_id,
+        s.invoice_number AS invoice_number,
+        s.customer_id AS customer_id,
+        s.customer_name AS customer_name,
+        sp.supplier_id AS supplier_id,
+        sup.name AS supplier_name,
+        sp.payment_date AS created_at
+      FROM sales_payments sp
+      JOIN sales s ON sp.sale_id = s.id
+      LEFT JOIN suppliers sup ON sp.supplier_id = sup.id
+      WHERE sp.recipient_type = 'SUPPLIER'
+        AND sp.supplier_id IS NOT NULL
+        AND sp.amount > 0
+        AND (sp.cheque_status IS NULL OR sp.cheque_status != 'BOUNCED')
+    `),
+    db.query(`
+      SELECT
+        CONCAT('direct-sale-', s.id) AS id,
+        DATE(s.sale_date) AS voucher_date,
+        'DIRECT_SETTLEMENT' AS voucher_type,
+        'DIRECT' AS transaction_side,
+        s.amount_paid AS amount,
+        'BANK_TRANSFER' AS payment_mode,
+        'DIRECT_TO_SUPPLIER' AS bank_name,
+        NULL AS reference_no,
+        CONCAT('Direct: ', COALESCE(s.customer_name, 'Customer'), ' -> ', COALESCE(sup.name, 'Supplier')) AS particulars,
+        CONCAT('Invoice ', s.invoice_number, ' settled directly with ', COALESCE(sup.name, 'Supplier')) AS narration,
+        'APPROVED' AS status,
+        'DIRECT_SALE' AS source_module,
+        s.id AS source_id,
+        s.id AS sale_id,
+        s.invoice_number AS invoice_number,
+        s.customer_id AS customer_id,
+        s.customer_name AS customer_name,
+        s.supplier_id AS supplier_id,
+        sup.name AS supplier_name,
+        s.created_at AS created_at
+      FROM sales s
+      LEFT JOIN suppliers sup ON s.supplier_id = sup.id
+      WHERE s.supplier_id IS NOT NULL
+        AND s.amount_paid > 0
+        AND NOT EXISTS (
+          SELECT 1 FROM sales_payments sp2
+          WHERE sp2.sale_id = s.id AND sp2.recipient_type = 'SUPPLIER'
+        )
+    `),
+  ]);
+
+  return [...spRows, ...legacyRows].sort((a, b) => {
+    const dateDiff =
+      new Date(b.voucher_date || 0).getTime() -
+      new Date(a.voucher_date || 0).getTime();
+    if (dateDiff !== 0) return dateDiff;
+    return (
+      new Date(b.created_at || 0).getTime() -
+      new Date(a.created_at || 0).getTime()
+    );
+  });
 };
 
 export const fetchAccountingSettingsDB = async () => {
@@ -533,42 +545,56 @@ export const getSupplierLedgerDataDB = async (supplierId) => {
     [supplierId],
   );
 
-  const [directSettlements] = await db.query(
-    `SELECT
-       CONCAT('direct-sp-', sp.id) AS id,
-       s.invoice_number,
-       s.customer_name,
-       sp.payment_date AS settlement_date,
-       sp.payment_mode,
-       sp.reference_number,
-       sp.cheque_status,
-       sp.amount,
-       sp.payment_date AS created_at
-     FROM sales_payments sp
-     JOIN sales s ON sp.sale_id = s.id
-     WHERE sp.recipient_type = 'SUPPLIER'
-       AND sp.supplier_id = ?
-       AND sp.amount > 0
-     UNION ALL
-     SELECT
-       CONCAT('direct-sale-', s.id) AS id,
-       s.invoice_number,
-       s.customer_name,
-       s.sale_date AS settlement_date,
-       'BANK_TRANSFER' AS payment_mode,
-       NULL AS reference_number,
-       NULL AS cheque_status,
-       s.amount_paid AS amount,
-       s.created_at
-     FROM sales s
-     WHERE s.supplier_id = ?
-       AND s.amount_paid > 0
-       AND NOT EXISTS (
-         SELECT 1 FROM sales_payments sp2 WHERE sp2.sale_id = s.id AND sp2.recipient_type = 'SUPPLIER'
-       )
-     ORDER BY settlement_date ASC, created_at ASC`,
-    [supplierId, supplierId],
-  );
+  const [[spDirectRows], [legacyDirectRows]] = await Promise.all([
+    db.query(
+      `SELECT
+         CONCAT('direct-sp-', sp.id) AS id,
+         s.invoice_number,
+         s.customer_name,
+         sp.payment_date AS settlement_date,
+         sp.payment_mode,
+         sp.reference_number,
+         sp.cheque_status,
+         sp.amount,
+         sp.payment_date AS created_at
+       FROM sales_payments sp
+       JOIN sales s ON sp.sale_id = s.id
+       WHERE sp.recipient_type = 'SUPPLIER'
+         AND sp.supplier_id = ?
+         AND sp.amount > 0`,
+      [supplierId],
+    ),
+    db.query(
+      `SELECT
+         CONCAT('direct-sale-', s.id) AS id,
+         s.invoice_number,
+         s.customer_name,
+         s.sale_date AS settlement_date,
+         'BANK_TRANSFER' AS payment_mode,
+         NULL AS reference_number,
+         NULL AS cheque_status,
+         s.amount_paid AS amount,
+         s.created_at
+       FROM sales s
+       WHERE s.supplier_id = ?
+         AND s.amount_paid > 0
+         AND NOT EXISTS (
+           SELECT 1 FROM sales_payments sp2 WHERE sp2.sale_id = s.id AND sp2.recipient_type = 'SUPPLIER'
+         )`,
+      [supplierId],
+    ),
+  ]);
+
+  const directSettlements = [...spDirectRows, ...legacyDirectRows].sort((a, b) => {
+    const dateDiff =
+      new Date(a.settlement_date || 0).getTime() -
+      new Date(b.settlement_date || 0).getTime();
+    if (dateDiff !== 0) return dateDiff;
+    return (
+      new Date(a.created_at || 0).getTime() -
+      new Date(b.created_at || 0).getTime()
+    );
+  });
 
   const [manualVouchers] = await db.query(
     `SELECT id, voucher_date, voucher_type, transaction_side, amount, payment_mode, bank_name, reference_no, particulars, narration, created_at
