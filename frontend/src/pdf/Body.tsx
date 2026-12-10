@@ -37,17 +37,22 @@ const styles = StyleSheet.create({
     textAlign: "center",
     fontSize: 9,
   },
-  colSno: { width: "5%" },
-  colDesc: { width: "22%", textAlign: "left", paddingLeft: 8 },
-  colModel: { width: "11%", textAlign: "center", paddingHorizontal: 2 },
-  colQty: { width: "8%", textAlign: "center" },
-  colRate: { width: "14%", textAlign: "right", paddingRight: 6 },
-  colDisc: { width: "8%", textAlign: "right", paddingRight: 6 },
-  colCgst: { width: "8%", textAlign: "right" },
-  colSgst: { width: "8%", textAlign: "right" },
-  colIgst: { width: "16%", textAlign: "right" },
+  colSno: { width: "7%" },
+  colDesc: { width: "34%", textAlign: "left", paddingLeft: 8 },
+  colDescWide: { width: "42%", textAlign: "left", paddingLeft: 8 },
+  colQty: { width: "11%", textAlign: "center" },
+  colQtyWide: { width: "12%", textAlign: "center" },
+  colRate: { width: "18%", textAlign: "right", paddingRight: 6 },
+  colRateWide: { width: "19%", textAlign: "right", paddingRight: 6 },
+  colIgst: { width: "12%", textAlign: "right" },
   colAmount: {
-    width: "16%",
+    width: "18%",
+    textAlign: "right",
+    fontWeight: "bold",
+    paddingRight: 6,
+  },
+  colAmountWide: {
+    width: "20%",
     textAlign: "right",
     fontWeight: "bold",
     paddingRight: 6,
@@ -203,6 +208,9 @@ const Body: React.FC<BodyProps> = ({
   payments,
   freight,
 }) => {
+  const isInterstate = gstType === "INTERSTATE";
+  const netPayable = Math.max(0, Number(totalAmount || 0) - Number(discount || 0));
+
   return (
     <View style={styles.bodyContainer}>
       <Text style={{ fontSize: 10, fontWeight: "bold", marginBottom: 8 }}>
@@ -212,27 +220,19 @@ const Body: React.FC<BodyProps> = ({
       <View style={styles.table}>
         <View style={styles.tableHeader} wrap={false}>
           <Text style={styles.colSno}>S.No</Text>
-          <Text style={styles.colDesc}>Item</Text>
-          <Text style={styles.colModel}>Model</Text>
-          <Text style={styles.colQty}>Qty</Text>
-          <View style={styles.colRate}>
-            <Text>Rate (After Disc)</Text>
+          <Text style={isInterstate ? styles.colDesc : styles.colDescWide}>Item</Text>
+          <Text style={isInterstate ? styles.colQty : styles.colQtyWide}>Qty</Text>
+          <View style={isInterstate ? styles.colRate : styles.colRateWide}>
+            <Text>Rate</Text>
           </View>
-          <Text style={styles.colDisc}>Disc (%)</Text>
-          {gstType === "INTERSTATE" && <Text style={styles.colIgst}>IGST</Text>}
-          {gstType === "LOCAL" && (
-            <>
-              <Text style={styles.colCgst}>CGST</Text>
-              <Text style={styles.colSgst}>SGST</Text>
-            </>
-          )}
-          <Text style={styles.colAmount}>Total</Text>
+          {isInterstate && <Text style={styles.colIgst}>IGST</Text>}
+          <Text style={isInterstate ? styles.colAmount : styles.colAmountWide}>Total</Text>
         </View>
 
         {items?.map((item, index) => (
           <View style={styles.tableRow} key={index} wrap={false}>
             <Text style={styles.colSno}>{index + 1}</Text>
-            <View style={styles.colDesc}>
+            <View style={isInterstate ? styles.colDesc : styles.colDescWide}>
               <Text style={{ fontWeight: "bold" }}>{item.name}</Text>
               {item.hsn ? (
                 <Text style={{ fontSize: 7, color: "#6b7280" }}>
@@ -240,33 +240,18 @@ const Body: React.FC<BodyProps> = ({
                 </Text>
               ) : null}
             </View>
-            <Text style={styles.colModel}>{item.model || "-"}</Text>
-            <Text style={styles.colQty}>
+            <Text style={isInterstate ? styles.colQty : styles.colQtyWide}>
               {item.qty} {item.selectedUnit || item.unit || ""}
             </Text>
-            <View style={styles.colRate}>
+            <View style={isInterstate ? styles.colRate : styles.colRateWide}>
               <Text style={{ textAlign: "right" }}>
                 {Number(item.price || 0).toFixed(2)}
               </Text>
-              <Text
-                style={{ textAlign: "right", fontSize: 7, color: "#6b7280" }}
-              >
-                {Number(item.basePrice || 0).toFixed(2)} / {item.selectedUnit || item.unit}
-              </Text>
             </View>
-            <Text style={styles.colDisc}>
-              {Number(item.itemDiscPercent || 0)}
-            </Text>
-            {gstType === "INTERSTATE" && (
+            {isInterstate && (
               <Text style={styles.colIgst}>{Number(item.igst || 0)}%</Text>
             )}
-            {gstType === "LOCAL" && (
-              <>
-                <Text style={styles.colCgst}>{Number(item.cgst || 0)}%</Text>
-                <Text style={styles.colSgst}>{Number(item.sgst || 0)}%</Text>
-              </>
-            )}
-            <Text style={styles.colAmount}>
+            <Text style={isInterstate ? styles.colAmount : styles.colAmountWide}>
               {Number(item.priceAfterGst || 0).toFixed(2)}
             </Text>
           </View>
@@ -312,14 +297,6 @@ const Body: React.FC<BodyProps> = ({
               </Text>
               <Text style={{ fontSize: 7, color: "#9a3412" }}>
                 Rs. {Number(r.totalAmount || 0).toFixed(2)}
-              </Text>
-            </View>
-            <View style={styles.footerRow}>
-              <Text style={{ fontSize: 7, color: "#dc2626" }}>
-                Discount Adjusted (-):
-              </Text>
-              <Text style={{ fontSize: 7, color: "#dc2626" }}>
-                Rs. {Number(r.discountApplied || 0).toFixed(2)}
               </Text>
             </View>
           </View>
@@ -369,12 +346,14 @@ const Body: React.FC<BodyProps> = ({
             {Number(subtotal || 0).toFixed(2)}
           </Text>
         </View>
-        <View style={styles.totalRow}>
-          <Text style={styles.totalLabel}>Tax Amount</Text>
-          <Text style={styles.totalValue}>
-            {Number(gstAmount || 0).toFixed(2)}
-          </Text>
-        </View>
+        {Number(gstAmount || 0) > 0 && (
+          <View style={styles.totalRow}>
+            <Text style={styles.totalLabel}>Tax Amount</Text>
+            <Text style={styles.totalValue}>
+              {Number(gstAmount || 0).toFixed(2)}
+            </Text>
+          </View>
+        )}
         <View style={styles.totalRow}>
           <Text style={styles.totalLabel}>Freight</Text>
           <Text style={styles.totalValue}>
@@ -397,14 +376,7 @@ const Body: React.FC<BodyProps> = ({
             Net Payable
           </Text>
           <Text style={styles.totalValue}>
-            Rs. {Number(totalAmount || 0).toFixed(2)}
-          </Text>
-        </View>
-
-        <View style={styles.totalRow}>
-          <Text style={styles.totalLabel}>Additional Discount</Text>
-          <Text style={[styles.totalValue, { color: "#dc2626" }]}>
-            {Number(discount || 0).toFixed(2)}
+            Rs. {netPayable.toFixed(2)}
           </Text>
         </View>
 

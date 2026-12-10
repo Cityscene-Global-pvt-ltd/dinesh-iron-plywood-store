@@ -63,7 +63,7 @@ export const HistoryModal = ({
         ref: ret.returnNumber || "Sales Return",
         baseAmount: 0,
         adjustments: 0,
-        paid: Number(ret.totalAmount) || 0,
+        paid: Number(ret.netRefund || ret.totalAmount) || 0,
       });
     });
 
@@ -85,10 +85,10 @@ export const HistoryModal = ({
     0,
   );
 
-  // The 'Amount' column as requested by the user
+  // Net billed amount after pure discount
   const totalAmountColumn = Math.round((totalBaseAmount - totalAdjustments) * 100) / 100;
-  // The 'Balance' column as requested by the user (amount + adjustments - paid) + opening balance
-  const totalBalance = Math.round((openingBalance + totalAmountColumn + totalAdjustments - totalPaid) * 100) / 100;
+  // Closing balance = opening balance + net billed - paid
+  const totalBalance = Math.round((openingBalance + totalAmountColumn - totalPaid) * 100) / 100;
 
   const columns = [
     { label: "Date", align: "start" as const },
@@ -213,7 +213,7 @@ export const HistoryModal = ({
                   if (openingBalance > 0) {
                     exportData.push({
                       Date: "Initial",
-                      "Invoice No.": "Opening Balance",
+                      "Type / Ref": "Opening Balance",
                       "Amount": openingBalance,
                       Adjustments: 0,
                       Paid: 0,
@@ -224,7 +224,7 @@ export const HistoryModal = ({
                   let runningBalance = openingBalance;
                   ledgerTransactions.forEach((t: any) => {
                     const amountCol = Math.round((t.baseAmount - t.adjustments) * 100) / 100;
-                    runningBalance = Math.round((runningBalance + amountCol + t.adjustments - t.paid) * 100) / 100;
+                    runningBalance = Math.round((runningBalance + amountCol - t.paid) * 100) / 100;
                     
                     exportData.push({
                       Date: formatDate(t.date),
@@ -285,7 +285,7 @@ export const HistoryModal = ({
                   let uiRunningBalance = openingBalance;
                   return ledgerTransactions.map((t) => {
                     const amountCol = Math.round((t.baseAmount - t.adjustments) * 100) / 100;
-                    uiRunningBalance = Math.round((uiRunningBalance + amountCol + t.adjustments - t.paid) * 100) / 100;
+                    uiRunningBalance = Math.round((uiRunningBalance + amountCol - t.paid) * 100) / 100;
 
                     return (
                       <Table.Row key={t.id} _hover={{ bg: "brand.50" }}>

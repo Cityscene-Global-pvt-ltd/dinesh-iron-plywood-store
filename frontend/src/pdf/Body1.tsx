@@ -31,13 +31,11 @@ const modernStyles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: 4,
   },
-  colMain: { flex: 2.3 },
-  colModel: { flex: 1, textAlign: "center", paddingHorizontal: 4 },
-  colQty: { flex: 0.8, textAlign: "center" },
-  colRate: { flex: 1.2, textAlign: "right" },
-  colDisc: { flex: 0.9, textAlign: "right" },
-  colTax: { flex: 0.9, textAlign: "right" },
-  colTotal: { flex: 1.2, textAlign: "right" },
+  colMain: { flex: 3 },
+  colQty: { flex: 1, textAlign: "center" },
+  colRate: { flex: 1.4, textAlign: "right" },
+  colTax: { flex: 1, textAlign: "right" },
+  colTotal: { flex: 1.4, textAlign: "right" },
 
   infoSection: {
     flexDirection: "row",
@@ -147,25 +145,22 @@ const Body1: React.FC<BodyProps> = ({
   payments,
   freight,
 }) => {
+  const isInterstate = gstType === "INTERSTATE";
+  const netPayable = Math.max(0, Number(totalAmount || 0) - Number(discount || 0));
+
   return (
     <View style={modernStyles.container}>
       <View style={modernStyles.gridHeader} wrap={false}>
         <Text style={[modernStyles.colMain, modernStyles.headerText]}>
           Item
         </Text>
-        <Text style={[modernStyles.colModel, modernStyles.headerText]}>
-          Model
-        </Text>
         <Text style={[modernStyles.colQty, modernStyles.headerText]}>Qty</Text>
         <Text style={[modernStyles.colRate, modernStyles.headerText]}>
           Price
         </Text>
-        <Text style={[modernStyles.colDisc, modernStyles.headerText]}>
-          Disc (%)
-        </Text>
-        {gstType !== "NONE" && (
+        {isInterstate && (
           <Text style={[modernStyles.colTax, modernStyles.headerText]}>
-            Tax
+            IGST
           </Text>
         )}
         <Text style={[modernStyles.colTotal, modernStyles.headerText]}>
@@ -185,9 +180,6 @@ const Body1: React.FC<BodyProps> = ({
               </Text>
             ) : null}
           </View>
-          <Text style={[modernStyles.colModel, { fontSize: 9 }]}>
-            {item.model || "-"}
-          </Text>
           <Text style={[modernStyles.colQty, { fontSize: 10 }]}>
             {item.qty} {item.selectedUnit || item.unit || ""}
           </Text>
@@ -195,24 +187,10 @@ const Body1: React.FC<BodyProps> = ({
             <Text style={{ fontSize: 10 }}>
               {Number(item.price || 0).toFixed(2)}
             </Text>
-            <Text style={{ fontSize: 7, color: "#9ca3af" }}>
-              {Number(item.basePrice || 0).toFixed(2)} / {item.selectedUnit || item.unit}
-            </Text>
           </View>
-          <Text
-            style={[
-              modernStyles.colDisc,
-              { fontSize: 10, textAlign: "center" },
-            ]}
-          >
-            {Number(item.itemDiscPercent || 0)}
-          </Text>
-          {gstType !== "NONE" && (
+          {isInterstate && (
             <Text style={[modernStyles.colTax, { fontSize: 9 }]}>
-              {gstType === "LOCAL"
-                ? Number(item.cgst || 0) + Number(item.sgst || 0)
-                : Number(item.igst || 0)}
-              %
+              {Number(item.igst || 0)}%
             </Text>
           )}
           <Text
@@ -281,10 +259,6 @@ const Body1: React.FC<BodyProps> = ({
                     <Text style={{ fontSize: 6.5 }}>
                       Total Amt: Rs. {Number(r.totalAmount || 0).toFixed(2)}
                     </Text>
-                    <Text style={{ fontSize: 6.5, color: "#dc2626" }}>
-                      Disc. Adj: -Rs.{" "}
-                      {Number(r.discountApplied || 0).toFixed(2)}
-                    </Text>
                     <Text
                       style={{
                         fontSize: 7,
@@ -312,12 +286,14 @@ const Body1: React.FC<BodyProps> = ({
               {Number(subtotal || 0).toFixed(2)}
             </Text>
           </View>
-          <View style={modernStyles.summaryRow}>
-            <Text style={modernStyles.summaryLabel}>GST Tax</Text>
-            <Text style={modernStyles.summaryValue}>
-              {Number(gstAmount || 0).toFixed(2)}
-            </Text>
-          </View>
+          {Number(gstAmount || 0) > 0 && (
+            <View style={modernStyles.summaryRow}>
+              <Text style={modernStyles.summaryLabel}>GST Tax</Text>
+              <Text style={modernStyles.summaryValue}>
+                {Number(gstAmount || 0).toFixed(2)}
+              </Text>
+            </View>
+          )}
           <View style={modernStyles.summaryRow}>
             <Text style={modernStyles.summaryLabel}>Freight</Text>
             <Text style={modernStyles.summaryValue}>
@@ -329,16 +305,10 @@ const Body1: React.FC<BodyProps> = ({
               Net Payable
             </Text>
             <Text style={{ fontSize: 11, fontWeight: "bold" }}>
-              Rs. {Number(totalAmount || 0).toFixed(2)}
+              Rs. {netPayable.toFixed(2)}
             </Text>
           </View>
           <View style={[modernStyles.summaryRow, { marginTop: 8 }]}>
-            <Text style={modernStyles.summaryLabel}>Discount</Text>
-            <Text style={[modernStyles.summaryValue, { color: "#dc2626" }]}>
-              {Number(discount || 0).toFixed(2)}
-            </Text>
-          </View>
-          <View style={modernStyles.summaryRow}>
             <Text style={modernStyles.summaryLabel}>Received</Text>
             <Text style={[modernStyles.summaryValue, { color: "#059669" }]}>
               {Number(amountPaid || 0).toFixed(2)}

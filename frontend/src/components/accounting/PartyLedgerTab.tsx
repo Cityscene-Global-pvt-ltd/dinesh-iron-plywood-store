@@ -53,7 +53,11 @@ export const PartyLedgerTab = ({ exportFormat }: Props) => {
     }));
   }, [entityList, partySearch]);
 
-  const { data: ledgerData, isFetching } = useGetPartyLedgerQuery(
+  const {
+    currentData: ledgerData,
+    isFetching,
+    isError,
+  } = useGetPartyLedgerQuery(
     { entityType, entityId: selectedId },
     { skip: !selectedId },
   );
@@ -150,6 +154,19 @@ export const PartyLedgerTab = ({ exportFormat }: Props) => {
         </Box>
       ) : isFetching ? (
         <CustomSpinner message="Loading party ledger..." />
+      ) : isError ? (
+        <Box
+          p={8}
+          bg="red.50"
+          borderRadius="xl"
+          borderWidth="1px"
+          borderColor="red.200"
+          textAlign="center"
+        >
+          <Text color="red.600" fontSize="sm" fontWeight="medium">
+            Failed to load party ledger. Please refresh and try again.
+          </Text>
+        </Box>
       ) : ledgerData ? (
         <>
           <Flex gap={4} wrap="wrap">
